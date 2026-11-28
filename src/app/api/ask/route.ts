@@ -32,7 +32,7 @@ const RequestSchema = z.object({
 
 const OutputSchema = z.object({
   answer: LineSchema,
-  visual: VisualSpecSchema.optional(),
+  visual: z.unknown().optional(),
 });
 
 const BANNED_RE = /\b(galat|wrong|fail)\b|गलत|फेल/i;
@@ -92,9 +92,11 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     const answer: Line = parsed.answer;
-    const visual: VisualSpec | undefined = parsed.visual
-      ? clampVisualSpec(parsed.visual)
-      : undefined;
+    const parsedVisual = parsed.visual
+      ? VisualSpecSchema.safeParse(parsed.visual)
+      : null;
+    const visual: VisualSpec | undefined =
+      parsedVisual?.success ? clampVisualSpec(parsedVisual.data) : undefined;
 
     return Response.json({ answer, visual, source: "ai" });
   } catch {

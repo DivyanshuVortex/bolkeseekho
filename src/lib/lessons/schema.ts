@@ -22,25 +22,26 @@ export const Scene3DObjectSchema = z.object({
   id: z.string().min(1),
   shape: z.enum(["sphere", "box", "cylinder", "cone", "torus"]),
   position: Vec3Schema,
-  radius: z.number().min(0.1).max(3).optional(),
+  radius: z.number().optional(),
   scale: Vec3Schema.optional(),
   color: z.string().min(1),
   texture: z
     .enum(["solid", "earth", "sun", "banded", "pizza", "chocolate", "leaf", "water", "glow"])
+    .catch("solid")
     .optional(),
   ringColor: z.string().optional(),
-  label: z.string().max(40).optional(),
-  spin: z.number().min(-5).max(5).optional(),
+  label: z.string().optional(),
+  spin: z.number().optional(),
   bob: z.boolean().optional(),
-  orbitRadius: z.number().min(0).max(6).optional(),
-  orbitSpeed: z.number().min(-3).max(3).optional(),
+  orbitRadius: z.number().optional(),
+  orbitSpeed: z.number().optional(),
 });
 
 export const Scene3DArrowSchema = z.object({
   from: Vec3Schema,
   to: Vec3Schema,
   color: z.string().optional(),
-  label: z.string().max(40).optional(),
+  label: z.string().optional(),
 });
 
 export const VisualSpecSchema = z.discriminatedUnion("type", [
@@ -87,9 +88,9 @@ export const VisualSpecSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("scene3d"),
-    title: z.string().max(60).optional(),
-    objects: z.array(Scene3DObjectSchema).min(1).max(16),
-    arrows: z.array(Scene3DArrowSchema).max(8).optional(),
+    title: z.string().optional(),
+    objects: z.array(Scene3DObjectSchema).min(1).max(20),
+    arrows: z.array(Scene3DArrowSchema).max(10).optional(),
   }),
 ]);
 
@@ -209,18 +210,24 @@ export function clampVisualSpec(spec: VisualSpec): VisualSpec {
     case "scene3d": {
       return {
         ...spec,
+        title: spec.title?.slice(0, 60),
         objects: spec.objects.slice(0, 16).map((o) => ({
           ...o,
           position: clampVec3(o.position, 6),
-          radius: o.radius !== undefined ? clampNum(o.radius, 0.1, 2.5) : undefined,
+          radius: o.radius !== undefined ? clampNum(o.radius, 0.15, 2.5) : undefined,
           scale: o.scale ? clampVec3(o.scale, 4) : undefined,
+          label: o.label?.slice(0, 40),
+          spin: o.spin !== undefined ? clampNum(o.spin, -5, 5) : undefined,
           orbitRadius:
             o.orbitRadius !== undefined ? clampNum(o.orbitRadius, 0, 5.5) : undefined,
+          orbitSpeed:
+            o.orbitSpeed !== undefined ? clampNum(o.orbitSpeed, -3, 3) : undefined,
         })),
         arrows: spec.arrows?.slice(0, 8).map((a) => ({
           ...a,
           from: clampVec3(a.from, 6),
           to: clampVec3(a.to, 6),
+          label: a.label?.slice(0, 40),
         })),
       };
     }
