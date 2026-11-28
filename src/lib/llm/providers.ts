@@ -55,19 +55,26 @@ export async function callProvider(opts: {
 
   try {
     if (opts.config.provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        opts.config.model
-      )}:generateContent?key=${encodeURIComponent(opts.config.apiKey)}`;
+      // Vertex AI Express Mode keys start with "AQ." and use aiplatform.googleapis.com
+      const isVertexExpress = opts.config.apiKey.startsWith("AQ.");
+      const base = isVertexExpress
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
+            opts.config.model
+          )}:generateContent`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            opts.config.model
+          )}:generateContent`;
+      const url = `${base}?key=${encodeURIComponent(opts.config.apiKey)}`;
 
       const resp = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          system_instruction: { parts: [{ text: opts.system }] },
-          contents: [{ parts: [{ text: opts.user }] }],
+          systemInstruction: { parts: [{ text: opts.system }] },
+          contents: [{ role: "user", parts: [{ text: opts.user }] }],
           generationConfig: {
-            response_mime_type: "application/json",
+            responseMimeType: "application/json",
             maxOutputTokens: 1500,
           },
         }),
