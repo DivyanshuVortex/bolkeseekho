@@ -16,11 +16,12 @@ import { pickVoice } from "@/lib/voice/support";
 // Internal state
 // ---------------------------------------------------------------------------
 
-/** Whether the first user tap has happened (Chrome autoplay gate). */
+/** Whether the first user tap (or successful autoplay) has unlocked audio. */
 let _userGestureReceived = false;
 let _ttsMode: "voice" | "captions-only" = "captions-only";
 let _lang: Lang = "hi";
 let _cancelled = false;
+let _lastCancelMs = 0;
 
 export function setTtsMode(mode: "voice" | "captions-only"): void {
   _ttsMode = mode;
@@ -45,14 +46,13 @@ export function notifyUserGesture(): void {
  * We split and speak each chunk in sequence.
  */
 function splitSentences(text: string): string[] {
-  // Split on danda, full stop, question mark — keep the delimiter in the chunk.
   const parts = text.split(/(?<=[।.?!])\s+/);
   return parts.map((p) => p.trim()).filter((p) => p.length > 0);
 }
 
 /** Estimated TTS duration in ms (used for watchdog). */
 function estimateDuration(text: string): number {
-  return Math.max(2000, text.length * TTS_MS_PER_CHAR);
+  return Math.max(2500, text.length * TTS_MS_PER_CHAR);
 }
 
 /** Pick the voice for the current language from the browser's voice list. */
@@ -67,47 +67,72 @@ function getVoice(): SpeechSynthesisVoice | undefined {
 // ---------------------------------------------------------------------------
 
 /** Speak a single utterance chunk. Returns a promise that resolves on end/cancel. */
-function speakChunk(text: string, rate: number): Promise<void> {
+function speakChunk(
+  text: string,
+  rate: number,
+  usePickedVoice = true
+): Promise<void> {
   return new Promise((resolve, reject) => {
     if (_cancelled) {
       resolve();
       return;
     }
 
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = rate;
-    utter.pitch = TTS_PITCH;
-    utter.lang = _lang === "en" ? "en-IN" : "hi-IN";
-
-    const voice = getVoice();
-    if (voice) utter.voice = voice;
-
-    const cleanup = () => clearTimeout(watchdog);
-
-    utter.onend = () => {
-      cleanup();
-      resolve();
-    };
-
-    // Chrome fires 'interrupted' when we cancel mid-speech — treat as resolved.
-    utter.onerror = (e) => {
-      cleanup();
-      if (e.error === "interrupted" || e.error === "canceled") {
+    const startSpeech = () => {
+      if (_cancelled) {
         resolve();
-      } else {
-        reject(new Error(`TTS error: ${e.error}`));
+        return;
       }
+
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = rate;
+      utter.pitch = TTS_PITCH;
+      utter.lang = _lang === "en" ? "en-IN" : "hi-IN";
+
+      if (usePickedVoice) {
+        const voice = getVoice();
+        if (voice) utter.voice = voice;
+      }
+
+      const cleanup = () => clearTimeout(watchdog);
+
+      utter.onend = () => {
+        cleanup();
+        resolve();
+      };
+
+      // Chrome fires 'interrupted' when we cancel mid-speech — treat as resolved.
+      utter.onerror = (e) => {
+        cleanup();
+        if (e.error === "interrupted" || e.error === "canceled") {
+          resolve();
+        } else if (usePickedVoice) {
+          // On Linux Chrome, some picked cloud/dispatcher voices fail; retry once with default voice.
+          speakChunk(text, rate, false).then(resolve, reject);
+        } else {
+          reject(new Error(`TTS error: ${e.error}`));
+        }
+      };
+
+      const estimated = estimateDuration(text);
+      const watchdog = setTimeout(() => {
+        if (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking) {
+          speechSynthesis.cancel();
+        }
+        resolve();
+      }, estimated + TTS_WATCHDOG_EXTRA_MS);
+
+      speechSynthesis.speak(utter);
     };
 
-    // Watchdog: if no end event within estimated duration + buffer, cancel and continue.
-    // This guards against Chrome's silent stall bug on Android.
-    const estimated = estimateDuration(text);
-    const watchdog = setTimeout(() => {
-      speechSynthesis.cancel();
-      resolve();
-    }, estimated + TTS_WATCHDOG_EXTRA_MS);
-
-    speechSynthesis.speak(utter);
+    // Chrome/speech-dispatcher bug: calling speak() in the same tick right after cancel()
+    // frequently swallows or cancels the new utterance. Wait 70ms if we just cancelled.
+    const sinceCancel = Date.now() - _lastCancelMs;
+    if (sinceCancel < 70) {
+      setTimeout(startSpeech, 70 - sinceCancel);
+    } else {
+      startSpeech();
+    }
   });
 }
 
@@ -136,7 +161,6 @@ export async function speak(
   const rate = opts.rate ?? TTS_RATE;
 
   if (_ttsMode === "captions-only" || (!_userGestureReceived && !opts.force)) {
-    // Captions-only: wait proportional to text length so the UI advances naturally.
     const ms = Math.max(CAPTIONS_MIN_MS, text.length * CAPTIONS_MS_PER_CHAR);
     await new Promise<void>((r) => setTimeout(r, ms));
     return;
@@ -145,47 +169,60 @@ export async function speak(
   const chunks = splitSentences(text);
   for (const chunk of chunks) {
     if (_cancelled) break;
-    await speakChunk(chunk, rate);
+    await speakChunk(chunk, rate, true);
   }
 }
 
 /**
  * Cancel the current TTS utterance.
+ * Only calls speechSynthesis.cancel() when speech is actually active/pending so we
+ * don't wedge Linux/Android speech-dispatcher queues needlessly.
  * We never use pause()/resume() — they are unreliable on Android Chrome.
  */
 export function cancel(): void {
   _cancelled = true;
-  if (typeof speechSynthesis !== "undefined") {
+  if (
+    typeof speechSynthesis !== "undefined" &&
+    (speechSynthesis.speaking || speechSynthesis.pending)
+  ) {
+    _lastCancelMs = Date.now();
     speechSynthesis.cancel();
   }
 }
 
 /**
  * Try to speak the greeting text on page load.
- * If no TTS event fires within TTS_AUTOPLAY_DETECT_MS, return false (autoplay blocked).
- * The caller should show the greeting as a caption and speak it on the first tap.
+ * If no TTS event fires within 400 ms, return false (autoplay blocked).
  */
 export async function tryAutoplay(text: string): Promise<boolean> {
   if (_ttsMode === "captions-only") return false;
 
   return new Promise<boolean>((resolve) => {
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 30)); // short probe
+    const utter = new SpeechSynthesisUtterance(text.slice(0, 30));
     utter.rate = TTS_RATE;
     utter.lang = _lang === "en" ? "en-IN" : "hi-IN";
+    const voice = getVoice();
+    if (voice) utter.voice = voice;
 
     let started = false;
 
     const timer = setTimeout(() => {
       if (!started) {
-        speechSynthesis.cancel();
+        if (speechSynthesis.speaking || speechSynthesis.pending) {
+          _lastCancelMs = Date.now();
+          speechSynthesis.cancel();
+        }
         resolve(false);
       }
-    }, 400); // TTS_AUTOPLAY_DETECT_MS
+    }, 450);
 
     utter.onstart = () => {
       started = true;
       clearTimeout(timer);
-      speechSynthesis.cancel(); // stop the probe
+      // Autoplay succeeded, so audio is unlocked for the session
+      _userGestureReceived = true;
+      _lastCancelMs = Date.now();
+      speechSynthesis.cancel();
       resolve(true);
     };
 
@@ -197,4 +234,3 @@ export async function tryAutoplay(text: string): Promise<boolean> {
     speechSynthesis.speak(utter);
   });
 }
-

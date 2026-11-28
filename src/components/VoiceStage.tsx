@@ -1,8 +1,9 @@
 "use client";
-// components/VoiceStage.tsx — single-screen 360x640 mobile-first stage (spec §13)
+// components/VoiceStage.tsx — mobile-first stage (360x640) framed cleanly on desktop too
 
 import React, { useState } from "react";
 import { getPack, showLine } from "@/lib/i18n";
+import { TOPICS } from "@/lib/lessons";
 import { renderVisual } from "@/components/visuals/registry";
 import { MicButton, type MicVisualState } from "@/components/MicButton";
 import { LiveTranscript } from "@/components/LiveTranscript";
@@ -88,8 +89,6 @@ function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string }
     phase === "LISTEN_HINT" ||
     phase === "HINT_SPEAK"
   ) {
-    // If we just came from a reteach, keep showing that reteach's visual;
-    // otherwise show the last lesson step visual.
     if (ctx.reteachCount > 0) {
       const rt = lesson.reteach[ctx.reteachCount - 1];
       if (rt) return { spec: rt.visual, key: `reteach-${ctx.reteachCount - 1}` };
@@ -104,6 +103,7 @@ function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string }
 export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   const { phase, context: ctx } = state;
   const [showLangPicker, setShowLangPicker] = useState(false);
+  const [showKeyboard, setShowKeyboard] = useState(false);
 
   const lang = ctx.activeLang;
   const pack = getPack(lang);
@@ -137,19 +137,13 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
     phase === "RETEACH_SAY" ||
     phase === "RETEACH_REASK";
 
+  const totalSteps = ctx.lesson?.steps.length ?? 0;
+  const showStepProgress =
+    totalSteps > 0 &&
+    (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED");
+
   return (
-    <main
-      style={{
-        height: "100dvh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "space-between",
-        maxWidth: "420px",
-        margin: "0 auto",
-        paddingBottom: "0.75rem",
-      }}
-    >
+    <main className="bks-shell">
       {/* Top Bar */}
       <header
         style={{
@@ -157,8 +151,9 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          padding: "0.5rem 0.75rem",
-          borderBottom: "1px solid var(--color-surface)",
+          padding: "0.45rem 0.75rem",
+          borderBottom: "1px solid rgba(148,163,184,0.14)",
+          background: "rgba(15, 23, 42, 0.9)",
           flexShrink: 0,
         }}
       >
@@ -167,13 +162,14 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           onClick={() => dispatch({ type: "HOME" })}
           aria-label="Home"
           style={{
-            background: "none",
-            border: "none",
-            color: "var(--color-text-muted)",
-            fontSize: "1.35rem",
+            background: "rgba(30,41,59,0.7)",
+            border: "1px solid rgba(148,163,184,0.2)",
+            borderRadius: "0.75rem",
+            color: "var(--color-text)",
+            fontSize: "1.15rem",
             cursor: "pointer",
-            minWidth: "56px",
-            minHeight: "56px",
+            minWidth: "48px",
+            minHeight: "48px",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -187,7 +183,8 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           <span
             style={{
               fontWeight: 800,
-              fontSize: "1rem",
+              fontSize: "1.05rem",
+              letterSpacing: "-0.01em",
               color: "var(--color-caption)",
             }}
           >
@@ -199,14 +196,14 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
             aria-label="Change language"
             style={{
               background: "var(--color-surface)",
-              border: "1px solid #475569",
+              border: "1px solid rgba(245,158,11,0.45)",
               borderRadius: "999px",
               color: "var(--color-text)",
-              fontSize: "0.85rem",
-              fontWeight: 600,
-              padding: "0.35rem 0.75rem",
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              padding: "0.3rem 0.7rem",
               cursor: "pointer",
-              minHeight: "38px",
+              minHeight: "36px",
               touchAction: "manipulation",
             }}
           >
@@ -222,11 +219,11 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           style={{
             fontSize: "0.75rem",
             fontWeight: 700,
-            padding: "0.25rem 0.6rem",
+            padding: "0.25rem 0.65rem",
             borderRadius: "999px",
-            background: aiActive ? "#064e3b" : "#1e293b",
-            color: aiActive ? "#6ee7b7" : "var(--color-text-muted)",
-            border: `1px solid ${aiActive ? "#6ee7b7" : "#475569"}`,
+            background: aiActive ? "#064e3b" : "rgba(30,41,59,0.9)",
+            color: aiActive ? "#6ee7b7" : "#94a3b8",
+            border: `1px solid ${aiActive ? "#10b981" : "#334155"}`,
           }}
         >
           {aiActive ? ui.aiLabel : ui.offlineLabel}
@@ -240,26 +237,59 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
             fontSize: "0.75rem",
             color: "#94a3b8",
             textAlign: "center",
-            padding: "0.15rem 0.5rem",
+            padding: "0.15rem 0.5rem 0",
           }}
         >
           🔇 {showLine(pack.soundUnavailable, lang)}
         </div>
       )}
 
-      {/* Middle Stage: visual / topic grid / permission help / idle */}
+      {/* Middle Stage Card */}
       <section
         style={{
           flex: 1,
-          width: "100%",
+          width: "calc(100% - 1.5rem)",
+          margin: "0.5rem 0.75rem 0.25rem",
+          padding: "0.75rem",
+          borderRadius: "1.25rem",
+          background:
+            "linear-gradient(180deg, rgba(30,41,59,0.85) 0%, rgba(15,23,42,0.92) 100%)",
+          border: "1px solid rgba(148,163,184,0.18)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          minHeight: "170px",
+          minHeight: "190px",
           overflow: "hidden",
+          position: "relative",
         }}
       >
+        {/* Step progress indicator during lesson */}
+        {showStepProgress && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              marginBottom: "0.25rem",
+            }}
+          >
+            {Array.from({ length: totalSteps }, (_, idx) => (
+              <span
+                key={idx}
+                style={{
+                  width: idx === ctx.stepIndex ? "20px" : "8px",
+                  height: "8px",
+                  borderRadius: "999px",
+                  background:
+                    idx <= ctx.stepIndex ? "var(--color-primary)" : "#334155",
+                  transition: "width 0.2s",
+                }}
+              />
+            ))}
+          </div>
+        )}
+
         {phase === "TOPIC_GRID" ? (
           <TopicGrid
             lang={lang}
@@ -280,7 +310,6 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               flexDirection: "column",
               gap: "0.75rem",
               width: "100%",
-              padding: "0 0.75rem",
             }}
           >
             <ChoiceButtons
@@ -320,21 +349,76 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-              gap: "0.4rem",
+              justifyContent: "center",
+              gap: "0.9rem",
+              width: "100%",
             }}
           >
-            <div style={{ fontSize: "3.5rem" }} aria-hidden>
+            <div
+              style={{
+                width: "84px",
+                height: "84px",
+                borderRadius: "50%",
+                background: "rgba(245, 158, 11, 0.14)",
+                border: "2px solid rgba(245, 158, 11, 0.45)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "2.5rem",
+              }}
+              aria-hidden
+            >
               {phase === "FEEDBACK_CORRECT"
                 ? "🎉"
                 : phase === "LISTEN_CHOICE"
                 ? "🌟"
                 : "🎙️"}
             </div>
+
+            {/* Quick topic starter chips when idle/listening */}
+            {(phase === "READY" || phase === "GREETING" || phase === "LISTEN_TOPIC") && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                  gap: "0.45rem",
+                  maxWidth: "320px",
+                }}
+              >
+                {TOPICS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() =>
+                      dispatch({
+                        type: "TEXT_SUBMIT",
+                        text: showLine(t.title, lang),
+                      })
+                    }
+                    style={{
+                      background: "rgba(15, 23, 42, 0.8)",
+                      border: "1px solid #334155",
+                      borderRadius: "999px",
+                      color: "#e2e8f0",
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      padding: "0.35rem 0.7rem",
+                      cursor: "pointer",
+                      minHeight: "36px",
+                      touchAction: "manipulation",
+                    }}
+                  >
+                    {t.icon} {showLine(t.title, lang).split("(")[0]!.trim()}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* Live Transcript + Large Caption */}
+      {/* Live Transcript + Large Caption Card */}
       <div style={{ width: "100%", flexShrink: 0 }}>
         <LiveTranscript
           interim={ctx.interimTranscript}
@@ -343,15 +427,16 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
         <Caption text={ctx.caption} />
       </div>
 
-      {/* Contextual Action Area + Giant Mic Button */}
+      {/* Contextual Controls + Giant Mic Button */}
       <div
         style={{
           width: "100%",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: "0.6rem",
+          gap: "0.55rem",
           flexShrink: 0,
+          marginTop: "0.35rem",
         }}
       >
         {showControlBar && (
@@ -397,12 +482,57 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           />
         )}
 
-        {phase !== "UNSUPPORTED" && phase !== "NO_MIC_HELP" && (
-          <MicButton
-            state={micState}
+        {showKeyboard && (
+          <TextFallback
             lang={lang}
-            onTap={() => dispatch({ type: "MIC_TAP" })}
+            onSubmit={(text) => {
+              dispatch({ type: "TEXT_SUBMIT", text });
+              setShowKeyboard(false);
+            }}
           />
+        )}
+
+        {phase !== "UNSUPPORTED" && phase !== "NO_MIC_HELP" && (
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              position: "relative",
+              padding: "0 1rem",
+            }}
+          >
+            <MicButton
+              state={micState}
+              lang={lang}
+              onTap={() => dispatch({ type: "MIC_TAP" })}
+            />
+            <button
+              type="button"
+              onClick={() => setShowKeyboard((k) => !k)}
+              aria-label="Toggle keyboard input"
+              style={{
+                position: "absolute",
+                right: "1rem",
+                bottom: "1.6rem",
+                width: "48px",
+                height: "48px",
+                borderRadius: "50%",
+                border: "1px solid #334155",
+                background: showKeyboard ? "var(--color-primary)" : "var(--color-surface)",
+                color: showKeyboard ? "#0f172a" : "#94a3b8",
+                fontSize: "1.2rem",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                touchAction: "manipulation",
+              }}
+            >
+              ⌨️
+            </button>
+          </div>
         )}
       </div>
 
@@ -410,4 +540,3 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
     </main>
   );
 }
-

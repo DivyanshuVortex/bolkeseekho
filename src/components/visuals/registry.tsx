@@ -55,8 +55,8 @@ export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.React
       key={stepKey}
       style={{
         width: "100%",
-        maxWidth: "340px",
-        height: "200px",
+        maxWidth: "360px",
+        height: "225px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

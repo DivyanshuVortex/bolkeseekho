@@ -1,5 +1,5 @@
 "use client";
-// components/Caption.tsx — large (>=24px), bold, high-contrast spoken caption
+// components/Caption.tsx — large (>=24px), bold, high-contrast spoken caption card
 
 import React from "react";
 
@@ -13,14 +13,17 @@ export function Caption({ text }: CaptionProps) {
       aria-live="polite"
       role="status"
       style={{
-        width: "100%",
-        padding: "0.5rem 1rem",
-        fontSize: "clamp(1.35rem, 5vw, 1.55rem)",
+        margin: "0.25rem 0.75rem 0",
+        padding: "0.7rem 1rem",
+        borderRadius: "1rem",
+        background: "rgba(30, 41, 59, 0.72)",
+        border: "1px solid rgba(245, 158, 11, 0.25)",
+        fontSize: "clamp(1.25rem, 4.5vw, 1.48rem)",
         fontWeight: 700,
         lineHeight: 1.35,
         color: "var(--color-caption)",
         textAlign: "center",
-        minHeight: "4.5rem",
+        minHeight: "4.6rem",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -40,4 +43,3 @@ export function Caption({ text }: CaptionProps) {
     </div>
   );
 }
-

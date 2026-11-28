@@ -21,16 +21,11 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
 
   return (
     <main
+      className="bks-shell"
       style={{
-        height: "100dvh",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
         justifyContent: "center",
         gap: "1.5rem",
         padding: "1.5rem",
-        maxWidth: "420px",
-        margin: "0 auto",
       }}
     >
       <h1

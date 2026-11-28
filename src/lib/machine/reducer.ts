@@ -333,6 +333,23 @@ function topicSpeechLabel(topicId: string | undefined, fallbackLabel: string, la
   return fallbackLabel;
 }
 
+/**
+ * Resolve active display language for a turn.
+ * If the user explicitly chose "hinglish", Chrome's hi-IN STT outputs Devanagari script
+ * even for Hinglish speech — keep "hinglish" display instead of flipping to Devanagari!
+ */
+function resolveTurnLang(
+  transcript: string,
+  preferredLang: Lang,
+  currentActiveLang: Lang
+): Lang {
+  const detected = detectMix(transcript, currentActiveLang);
+  if (preferredLang === "hinglish" && detected === "hi") {
+    return "hinglish";
+  }
+  return detected;
+}
+
 // ---------------------------------------------------------------------------
 // State transition helpers
 // ---------------------------------------------------------------------------
@@ -663,7 +680,7 @@ function handleTopicUtterance(
   alternatives: AlternativeInput[],
   confidence: number
 ): MachineState {
-  const lang = detectMix(transcript, state.context.activeLang);
+  const lang = resolveTurnLang(transcript, state.context.lang, state.context.activeLang);
   const pack = getPack(lang);
 
   const alts =
@@ -1311,7 +1328,7 @@ export function voiceReducer(
     case "LISTEN_CONFIRM": {
       if (normalizedEvent.type === "TRANSCRIPT") {
         const { transcript, alternatives = [] } = normalizedEvent;
-        const lang = detectMix(transcript, ctx.activeLang);
+        const lang = resolveTurnLang(transcript, ctx.lang, ctx.activeLang);
         const intent = detectYesNo(transcript);
 
         if (intent === "yes") {
@@ -1499,7 +1516,7 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
-        const lang = detectMix(normalizedEvent.transcript, ctx.activeLang);
+        const lang = resolveTurnLang(normalizedEvent.transcript, ctx.lang, ctx.activeLang);
         return evaluateAnswer(
           next(
             state,

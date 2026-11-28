@@ -43,14 +43,24 @@ export function pickVoice(
 ): SpeechSynthesisVoice | undefined {
   const prefs = VOICE_PREFS[lang];
   for (const pref of prefs) {
-    // Exact locale match first
-    const exact = voices.find((v) => v.lang === pref);
-    if (exact) return exact;
-    // Prefix match (e.g. "hi" matches "hi-IN-Standard-A")
-    const prefix = voices.find((v) =>
-      v.lang.startsWith(pref.split("-")[0]!)
+    const matches = voices.filter(
+      (v) => v.lang === pref || v.lang.startsWith(pref.split("-")[0]!)
     );
-    if (prefix) return prefix;
+    if (matches.length === 0) continue;
+
+    // Prefer exact locale & Google/natural voices first, avoid novelty eSpeak variants like "+Alicia"
+    const exactNonVariant = matches.find(
+      (v) => v.lang === pref && !v.name.includes("+")
+    );
+    if (exactNonVariant) return exactNonVariant;
+
+    const exact = matches.find((v) => v.lang === pref);
+    if (exact) return exact;
+
+    const cleanPrefix = matches.find((v) => !v.name.includes("+"));
+    if (cleanPrefix) return cleanPrefix;
+
+    return matches[0];
   }
   return undefined;
 }
