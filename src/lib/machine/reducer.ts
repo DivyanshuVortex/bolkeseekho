@@ -434,7 +434,7 @@ function enterGreeting(state: MachineState, langOverride?: Lang): MachineState {
       confirmUnclearCount: 0,
       showAiKeyNote: false,
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
   );
 }
 
@@ -469,7 +469,7 @@ function enterTopicGrid(state: MachineState, showAiKeyNote = false): MachineStat
     },
     [
       { type: "CANCEL_ALL" },
-      speakEffect(line, lang, state.context.slowerMode),
+      speakEffect(line, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex"),
     ]
   );
 }
@@ -496,7 +496,7 @@ function enterConfirmSpeak(
       caption: text,
       confirmUnclearCount: 0,
     },
-    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
   );
 }
 
@@ -614,7 +614,7 @@ function enterQuestionSpeak(state: MachineState): MachineState {
       caption: showLine(q.ask, lang),
       interimTranscript: "",
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(q.ask, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakEffect(q.ask, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
   );
 }
 
@@ -697,7 +697,8 @@ function enterFeedbackCorrect(state: MachineState, customFeedback?: string): Mac
         `${praiseText} ${offerText}`,
         `${praiseSpeech} ${offerSpeech}`,
         lang,
-        state.context.slowerMode
+        state.context.slowerMode,
+        state.context.interruptMode === "full-duplex"
       ),
     ]
   );
@@ -776,7 +777,7 @@ function handleTopicUtterance(
         lastTranscript: transcript,
         caption: showLine(pack.notHeard, lang),
       },
-      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerMode)]
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
     );
   }
 
@@ -793,7 +794,7 @@ function handleTopicUtterance(
         steerKind: safety.selfHarm ? "self-harm" : "off-topic",
         caption: showLine(steerLine, lang),
       },
-      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerMode)]
+      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
     );
   }
 
@@ -1054,21 +1055,22 @@ export function voiceReducer(
       );
     }
     if (phase === "ASK_SPEAK") {
-      return next(
-        state,
-        "ASK_LISTEN",
-        { interimTranscript: "" },
-        [
-          { type: "CANCEL_ALL" },
-          {
-            type: "LISTEN",
-            lang: ctx.activeLang,
-            timeoutMs: ANSWER_SILENCE_MS,
-            flippedLocale: ctx.flippedLocale,
-            mode: "turn",
-          },
-        ]
-      );
+      return submitAsk(state, event.transcript);
+    }
+    if (phase === "LESSON_STEP") {
+      const { match } = matchTopicAcrossAlternatives([{ transcript: event.transcript }]);
+      const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
+      if (isStrongTopicMatch(match) && match.topicId !== currentTopicId) {
+        return handleTopicUtterance(
+          next(state, "LISTEN_TOPIC", {}, [{ type: "CANCEL_ALL" }]),
+          event.transcript,
+          [{ transcript: event.transcript, confidence: 0.9 }],
+          0.9
+        );
+      }
+      if (isCrossQuestionUtterance(event.transcript) || activeAi(ctx)) {
+        return submitAsk(state, event.transcript);
+      }
     }
     if (isSpeakingPhase(phase)) {
       return voiceReducer(
@@ -1127,6 +1129,9 @@ export function voiceReducer(
     }
 
     if (event.command === "next") {
+      if (phase === "ASK_SPEAK" || phase === "ASK_LISTEN") {
+        return voiceReducer(state, { type: "CLOSE_ASK" });
+      }
       if (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED") {
         return enterLessonStep(state, ctx.stepIndex + 1);
       }
@@ -1426,7 +1431,7 @@ export function voiceReducer(
             flippedLocale: flipped,
             caption: showLine(pack.notHeard, ctx.activeLang),
           },
-          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerMode)]
+          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerMode, ctx.interruptMode === "full-duplex")]
         );
       }
       if (normalizedEvent.type === "UNDERSTAND_OK") {
@@ -1649,10 +1654,22 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
-        if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
+        const { match } = matchTopicAcrossAlternatives([
+          { transcript: normalizedEvent.transcript },
+        ]);
+        const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
+        if (isStrongTopicMatch(match) && match.topicId !== currentTopicId) {
+          return handleTopicUtterance(
+            state,
+            normalizedEvent.transcript,
+            normalizedEvent.alternatives ?? [],
+            normalizedEvent.confidence ?? 0.9
+          );
+        }
+        if (isCrossQuestionUtterance(normalizedEvent.transcript) || activeAi(ctx)) {
           return submitAsk(state, normalizedEvent.transcript);
         }
-        // Non-command speech during command-window auto-advances
+        // Non-command speech during command-window auto-advances when not a question/topic
         return enterLessonStep(state, ctx.stepIndex + 1);
       }
       if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
@@ -1991,6 +2008,10 @@ export function voiceReducer(
         }
         return submitAsk(state, normalizedEvent.transcript.trim());
       }
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        // Re-arm listening or stay ready so mic never pretends to listen while off
+        return voiceReducer(state, { type: "CLOSE_ASK" });
+      }
       return state;
     }
 
@@ -2007,7 +2028,12 @@ export function voiceReducer(
           },
           [
             { type: "CANCEL_ALL" },
-            speakEffect(normalizedEvent.answer, ctx.activeLang, ctx.slowerMode),
+            speakEffect(
+              normalizedEvent.answer,
+              ctx.activeLang,
+              ctx.slowerMode,
+              ctx.interruptMode === "full-duplex"
+            ),
           ]
         );
       }

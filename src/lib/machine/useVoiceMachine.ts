@@ -14,7 +14,7 @@ import {
 } from "@/lib/voice/tts";
 import { listen, startBargeIn } from "@/lib/voice/stt";
 import { classifyInterrupt } from "@/lib/voice/echoGuard";
-import { detectCommand } from "@/lib/nlu/intents";
+import { detectCommand, detectYesNo } from "@/lib/nlu/intents";
 import {
   createInitialState,
   voiceReducer,
@@ -126,58 +126,100 @@ export function useVoiceMachine() {
           setTtsLang(eff.lang);
           let stopBargeIn: (() => void) | null = null;
           let bargedIn = false;
+          let lastBargeInText = "";
+          let lastSpeechAt = 0;
+          let bargeInFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+          const clearFlushTimer = () => {
+            if (bargeInFlushTimer) {
+              clearTimeout(bargeInFlushTimer);
+              bargeInFlushTimer = null;
+            }
+          };
+
+          const commitBargeIn = (text: string) => {
+            if (!active || bargedIn) return;
+            const trimmed = text.trim();
+            if (!trimmed) return;
+            bargedIn = true;
+            lastBargeInText = "";
+            clearFlushTimer();
+            cancelTts();
+            stopBargeIn?.();
+            const cmd = detectCommand(trimmed);
+            if (cmd) {
+              rawDispatch({ type: "COMMAND", command: cmd });
+            } else {
+              rawDispatch({ type: "BARGE_IN", transcript: trimmed });
+            }
+          };
 
           if (eff.allowBargeIn) {
+            const allowShortConfirm = state.phase === "CONFIRM_SPEAK";
             stopBargeIn = startBargeIn(eff.lang, {
               onInterim: (interim) => {
-                if (!active) return;
-                const kind = classifyInterrupt(
+                if (!active || bargedIn) return;
+                let kind = classifyInterrupt(
                   interim,
                   eff.speechText,
                   state.context.interruptMode
                 );
+                if (
+                  kind === "ignore" &&
+                  allowShortConfirm &&
+                  state.context.interruptMode === "full-duplex" &&
+                  detectYesNo(interim)
+                ) {
+                  kind = "barge-in";
+                }
+
                 if (kind === "command") {
-                  const cmd = detectCommand(interim);
-                  if (cmd) {
-                    bargedIn = true;
-                    cancelTts();
-                    stopBargeIn?.();
-                    rawDispatch({ type: "COMMAND", command: cmd });
-                  }
+                  commitBargeIn(interim);
                 } else if (kind === "barge-in") {
+                  lastBargeInText = interim;
+                  lastSpeechAt = Date.now();
                   rawDispatch({ type: "INTERIM", text: interim });
+                  // Immediately stop TTS so we don't talk over the child or discard their words
+                  cancelTts();
+                  clearFlushTimer();
+                  bargeInFlushTimer = setTimeout(() => {
+                    if (active && !bargedIn && lastBargeInText.trim()) {
+                      commitBargeIn(lastBargeInText);
+                    }
+                  }, 900);
                 }
               },
               onFinal: (res) => {
-                if (!active) return;
+                if (!active || bargedIn) return;
                 if (res.kind === "error") {
                   rawDispatch({ type: "BARGE_IN_ERROR" });
                   return;
                 }
                 if (res.kind === "transcript" && res.transcript) {
-                  const kind = classifyInterrupt(
-                    res.transcript,
+                  const combined = res.transcript.trim();
+                  let kind = classifyInterrupt(
+                    combined,
                     eff.speechText,
                     state.context.interruptMode
                   );
-                  if (kind === "command") {
-                    const cmd = detectCommand(res.transcript);
-                    if (cmd) {
-                      bargedIn = true;
-                      cancelTts();
-                      stopBargeIn?.();
-                      rawDispatch({ type: "COMMAND", command: cmd });
-                    }
-                  } else if (kind === "barge-in") {
-                    bargedIn = true;
-                    cancelTts();
-                    stopBargeIn?.();
-                    rawDispatch({ type: "BARGE_IN", transcript: res.transcript });
+                  if (
+                    kind === "ignore" &&
+                    allowShortConfirm &&
+                    state.context.interruptMode === "full-duplex" &&
+                    detectYesNo(combined)
+                  ) {
+                    kind = "barge-in";
+                  }
+                  if (kind !== "ignore" || lastBargeInText.trim()) {
+                    commitBargeIn(combined || lastBargeInText);
                   }
                 }
               },
             });
-            cleanupRef.current.push(() => stopBargeIn?.());
+            cleanupRef.current.push(() => {
+              clearFlushTimer();
+              stopBargeIn?.();
+            });
           }
 
           cleanupRef.current.push(() => cancelTts());
@@ -188,6 +230,26 @@ export function useVoiceMachine() {
             // Treat TTS errors gracefully so the flow never hangs
           }
 
+          if (active && !bargedIn) {
+            // Give Chrome STT a short grace window if the child already started speaking
+            const hasPendingSpeech =
+              lastBargeInText.trim().length > 0 ||
+              (lastSpeechAt > 0 && Date.now() - lastSpeechAt < 1000);
+            if (hasPendingSpeech) {
+              await new Promise<void>((resolve) => {
+                const waitMs = Math.max(
+                  450,
+                  950 - Math.max(0, Date.now() - lastSpeechAt)
+                );
+                setTimeout(resolve, waitMs);
+              });
+              if (active && !bargedIn && lastBargeInText.trim()) {
+                commitBargeIn(lastBargeInText);
+              }
+            }
+          }
+
+          clearFlushTimer();
           stopBargeIn?.();
           if (active && !bargedIn) {
             rawDispatch({ type: "SPEECH_END" });

@@ -381,4 +381,47 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     expect(s.phase).toBe("LESSON_STEP");
     expect(s.context.customVisual).toBeUndefined();
   });
+
+  it("handles BARGE_IN cleanly across GREETING, LESSON_STEP cross-questions, and ASK_SPEAK follow-ups", () => {
+    // 1. Interrupting GREETING with a 2-word topic confirms that topic directly
+    let s = voiceReducer(createInitialState(), {
+      type: "BOOT_COMPLETE",
+      capabilities: CAPS_OK,
+      savedLang: "hinglish",
+      aiEnabled: true,
+    });
+    s = voiceReducer(s, { type: "MIC_TAP" }); // GREETING
+    expect(s.phase).toBe("GREETING");
+    expect(s.effects.find((e) => e.type === "SPEAK")).toMatchObject({
+      allowBargeIn: true,
+    });
+
+    s = voiceReducer(s, { type: "BARGE_IN", transcript: "solar system" });
+    expect(s.phase).toBe("CONFIRM_SPEAK");
+    expect(s.context.candidateTopic?.topicId).toBe("solar-system");
+
+    // 2. Enter lesson, interrupt LESSON_STEP with a cross-question -> ASK_FETCHING
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan" });
+    expect(s.phase).toBe("LESSON_STEP");
+
+    s = voiceReducer(s, {
+      type: "BARGE_IN",
+      transcript: "Saturn ke rings kaise bante hain",
+    });
+    expect(s.phase).toBe("ASK_FETCHING");
+
+    // 3. Interrupt ASK_SPEAK with a follow-up question -> submits follow-up instead of dropping it
+    s = voiceReducer(s, {
+      type: "ASK_OK",
+      answer: { roman: "Ice aur rock ke tukdo se bante hain." },
+    });
+    expect(s.phase).toBe("ASK_SPEAK");
+    s = voiceReducer(s, {
+      type: "BARGE_IN",
+      transcript: "Which planet is biggest",
+    });
+    expect(s.phase).toBe("ASK_FETCHING");
+    expect(s.context.lastTranscript).toBe("Which planet is biggest");
+  });
 });

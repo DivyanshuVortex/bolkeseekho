@@ -30,7 +30,10 @@ export function isEcho(
   currentlySpeaking: string
 ): boolean {
   const heardTokens = toTokens(heard);
-  if (heardTokens.length < 2) return true; // too short, ignore
+  // Require at least 2 non-command words before treating as a barge-in
+  // to avoid accidental self-interruption from 1-word speaker echoes,
+  // while still accepting 2-word topics like "solar system" or "water cycle".
+  if (heardTokens.length < 2) return true;
 
   const speakingTokens = new Set(toTokens(currentlySpeaking));
   if (speakingTokens.size === 0) return false;

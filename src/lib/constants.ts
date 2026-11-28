@@ -1,7 +1,7 @@
 // BolKeSeekho — shared constants (pure, no side-effects)
 
-export const NO_SPEECH_MS = 5000;
-export const ANSWER_SILENCE_MS = 8000;
+export const NO_SPEECH_MS = 7000;
+export const ANSWER_SILENCE_MS = 9000;
 export const COMMAND_WINDOW_MS = 2500;
 export const MAX_LISTEN_FAILS = 2;
 export const MAX_CONFIRM_NOS = 3;

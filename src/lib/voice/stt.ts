@@ -43,9 +43,10 @@ export interface ListenOptions {
 // Helpers
 // ---------------------------------------------------------------------------
 
-// Chrome's Speech Recognition constructor — accessed via the window to avoid
-// TS "not defined at module scope" errors (the global is browser-only).
 type SpeechRecognitionCtor = new () => SpeechRecognition;
+
+/** Track when the last SpeechRecognition.abort() ran so Chrome can release the mic before next start(). */
+let _lastAbortMs = 0;
 
 function getSpeechRecognition(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
@@ -57,7 +58,6 @@ function getSpeechRecognition(): SpeechRecognitionCtor | null {
 function localeFor(lang: Lang, flipped = false): string {
   const primary = lang === "en" ? "en-IN" : "hi-IN";
   if (!flipped) return primary;
-  // Flip: hi-IN ↔ en-IN (helps children who speak mostly the other language)
   return primary === "hi-IN" ? "en-IN" : "hi-IN";
 }
 
@@ -65,17 +65,6 @@ function localeFor(lang: Lang, flipped = false): string {
 // listen() — single turn
 // ---------------------------------------------------------------------------
 
-/**
- * Listen for one turn.
- * Returns the best transcript across all alternatives, or a silence/error result.
- *
- * Notes:
- *  - Chrome often reports confidence=0 for interim and sometimes final results on Android.
- *    Treat 0 as unknown, never as "low confidence".
- *  - We score all 3 alternatives; the caller picks the best NLU score.
- *  - We never trust Chrome's own timeout; we maintain our own NO_SPEECH_MS watchdog.
- *  - Android plays a beep each time recognition starts; this cannot be suppressed.
- */
 export function listen(opts: ListenOptions): Promise<ListenResult> {
   return new Promise((resolve) => {
     const SpeechRecognition = getSpeechRecognition();
@@ -92,14 +81,19 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
 
     let finished = false;
     let watchdog: ReturnType<typeof setTimeout> | null = null;
+    let postSpeechTimer: ReturnType<typeof setTimeout> | null = null;
     let gotInterim = false;
+    let lastTranscript = "";
+    let lastAlternatives: Alternative[] = [];
 
     const done = (result: ListenResult) => {
       if (finished) return;
       finished = true;
       if (watchdog) clearTimeout(watchdog);
+      if (postSpeechTimer) clearTimeout(postSpeechTimer);
       opts.signal?.removeEventListener("abort", onAbortSignal);
       try {
+        _lastAbortMs = Date.now();
         recognition.abort();
       } catch {
         // ignore
@@ -116,8 +110,6 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
     }
     opts.signal?.addEventListener("abort", onAbortSignal, { once: true });
 
-    // Own watchdog: if no interim result within timeoutMs, treat as silence.
-    // Chrome's built-in timeout is inconsistent across devices.
     const startWatchdog = () => {
       watchdog = setTimeout(() => {
         if (!gotInterim) {
@@ -126,63 +118,96 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
       }, opts.timeoutMs ?? NO_SPEECH_MS);
     };
 
+    const resetPostSpeechTimer = () => {
+      if (postSpeechTimer) clearTimeout(postSpeechTimer);
+      // If Chrome stops sending updates for 3.5s after hearing speech without firing isFinal,
+      // finalize with the best interim text instead of hanging or losing the utterance.
+      postSpeechTimer = setTimeout(() => {
+        if (lastTranscript.trim()) {
+          done({
+            kind: "transcript",
+            transcript: lastTranscript.trim(),
+            alternatives:
+              lastAlternatives.length > 0
+                ? lastAlternatives
+                : [{ transcript: lastTranscript.trim(), confidence: 0 }],
+          });
+        }
+      }, 3500);
+    };
+
     recognition.onstart = () => {
       startWatchdog();
     };
 
     recognition.onresult = (event: SpeechRecognitionEvent) => {
-      // Reset watchdog on first interim result
       if (!gotInterim) {
         gotInterim = true;
         if (watchdog) clearTimeout(watchdog);
       }
 
-      // Collect interim text for live display
-      let interim = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      // Collect FULL transcript from index 0 so earlier segments are never dropped
+      let fullText = "";
+      for (let i = 0; i < event.results.length; i++) {
         const result = event.results[i];
         if (!result) continue;
         const alt = result[0];
-        if (alt) {
-          if (!result.isFinal) {
-            interim += alt.transcript;
-          }
-        }
+        if (alt) fullText += alt.transcript;
       }
-      if (interim && opts.onInterim) opts.onInterim(interim);
 
-      // Final result
+      if (fullText.trim()) {
+        lastTranscript = fullText.trim();
+        opts.onInterim?.(lastTranscript);
+        resetPostSpeechTimer();
+      }
+
       const lastResult = event.results[event.results.length - 1];
-      if (lastResult?.isFinal) {
-        const alternatives: Alternative[] = [];
+      if (lastResult) {
+        const alts: Alternative[] = [];
         for (let i = 0; i < lastResult.length; i++) {
           const alt = lastResult[i];
           if (alt) {
-            alternatives.push({
+            alts.push({
               transcript: alt.transcript,
-              // Chrome often returns 0 for confidence; treat as unknown (not low)
               confidence: alt.confidence,
             });
           }
         }
-        const best = alternatives[0]?.transcript ?? "";
-        done({ kind: "transcript", transcript: best, alternatives });
+        if (alts.length > 0) lastAlternatives = alts;
+
+        if (lastResult.isFinal) {
+          const finalText = fullText.trim() || lastAlternatives[0]?.transcript || "";
+          done({
+            kind: "transcript",
+            transcript: finalText,
+            alternatives:
+              lastAlternatives.length > 0
+                ? lastAlternatives
+                : [{ transcript: finalText, confidence: 0 }],
+          });
+        }
       }
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
       const e = event.error;
       if (e === "no-speech") {
-        done({ kind: "silence" });
+        if (lastTranscript.trim()) {
+          done({
+            kind: "transcript",
+            transcript: lastTranscript.trim(),
+            alternatives: lastAlternatives,
+          });
+        } else {
+          done({ kind: "silence" });
+        }
       } else if (e === "audio-capture" || e === "not-allowed" || e === "service-not-allowed") {
         done({ kind: "no-mic", error: e });
       } else if (e === "network") {
         done({ kind: "network-error", error: e });
       } else if (e === "aborted") {
-        // We caused this abort — ignore
         done({ kind: "silence" });
       } else if (e === "language-not-supported") {
-        // Flip locale and try again implicitly via error result
         done({ kind: "error", error: "language-not-supported" });
       } else {
         done({ kind: "error", error: e });
@@ -190,14 +215,38 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
     };
 
     recognition.onend = () => {
-      // If we haven't resolved yet (no result, no error), treat as silence
-      done({ kind: "silence" });
+      // If Chrome ended recognition right after hearing interim speech (without firing isFinal),
+      // keep the captured transcript instead of discarding it as silence!
+      if (lastTranscript.trim()) {
+        done({
+          kind: "transcript",
+          transcript: lastTranscript.trim(),
+          alternatives:
+            lastAlternatives.length > 0
+              ? lastAlternatives
+              : [{ transcript: lastTranscript.trim(), confidence: 0 }],
+        });
+      } else {
+        done({ kind: "silence" });
+      }
     };
 
-    try {
-      recognition.start();
-    } catch (err) {
-      done({ kind: "error", error: String(err) });
+    const startNow = () => {
+      if (finished) return;
+      try {
+        recognition.start();
+      } catch (err) {
+        done({ kind: "error", error: String(err) });
+      }
+    };
+
+    // Chrome bug: calling start() immediately after an abort() can throw InvalidStateError
+    // or miss the start of speech. Wait briefly if we just aborted another recognition.
+    const sinceAbort = Date.now() - _lastAbortMs;
+    if (sinceAbort < 120) {
+      setTimeout(startNow, 120 - sinceAbort);
+    } else {
+      startNow();
     }
   });
 }
@@ -211,12 +260,6 @@ export interface BargeInCallback {
   onFinal: (result: ListenResult) => void;
 }
 
-/**
- * Start continuous recognition for interrupt detection (full-duplex mode).
- * Returns an abort function.
- *
- * We create a fresh recognition object (spec §6.3: always abort on cleanup).
- */
 export function startBargeIn(
   lang: Lang,
   cb: BargeInCallback
@@ -228,59 +271,151 @@ export function startBargeIn(
   recognition.lang = localeFor(lang);
   recognition.interimResults = true;
   recognition.maxAlternatives = 3;
-  recognition.continuous = true; // keep running for barge-in
+  recognition.continuous = true;
 
   let aborted = false;
+  let fatalError = false;
+  let segmentStart = 0;
+  let lastCombined = "";
+  let lastAlternatives: Alternative[] = [];
+  let finalizeTimer: ReturnType<typeof setTimeout> | null = null;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimers = () => {
+    if (finalizeTimer) {
+      clearTimeout(finalizeTimer);
+      finalizeTimer = null;
+    }
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  };
+
+  const flushFinal = (nextStart: number) => {
+    const text = lastCombined.trim();
+    segmentStart = nextStart;
+    lastCombined = "";
+    const alts =
+      lastAlternatives.length > 0
+        ? lastAlternatives
+        : text
+          ? [{ transcript: text, confidence: 0 }]
+          : [];
+    lastAlternatives = [];
+    if (finalizeTimer) {
+      clearTimeout(finalizeTimer);
+      finalizeTimer = null;
+    }
+    if (text && !aborted) {
+      cb.onFinal({
+        kind: "transcript",
+        transcript: text,
+        alternatives: alts,
+      });
+    }
+  };
 
   recognition.onresult = (event: SpeechRecognitionEvent) => {
-    for (let i = event.resultIndex; i < event.results.length; i++) {
+    const parts: string[] = [];
+    let allFinal = event.results.length > segmentStart;
+    let latestAlts: Alternative[] = [];
+
+    for (let i = segmentStart; i < event.results.length; i++) {
       const result = event.results[i];
       if (!result) continue;
       const alt = result[0];
       if (!alt) continue;
 
-      if (!result.isFinal) {
-        cb.onInterim(alt.transcript);
-      } else {
-        const alternatives: Alternative[] = [];
+      const t = alt.transcript.trim();
+      if (t) parts.push(t);
+      if (!result.isFinal) allFinal = false;
+
+      if (i === event.results.length - 1) {
+        latestAlts = [];
         for (let j = 0; j < result.length; j++) {
           const a = result[j];
-          if (a) alternatives.push({ transcript: a.transcript, confidence: a.confidence });
+          if (a) latestAlts.push({ transcript: a.transcript, confidence: a.confidence });
         }
-        cb.onFinal({
-          kind: "transcript",
-          transcript: alt.transcript,
-          alternatives,
-        });
       }
+    }
+
+    const combined = parts.join(" ").trim();
+    if (!combined) return;
+
+    lastCombined = combined;
+    lastAlternatives = latestAlts;
+    cb.onInterim(combined);
+
+    if (finalizeTimer) {
+      clearTimeout(finalizeTimer);
+      finalizeTimer = null;
+    }
+
+    if (allFinal) {
+      // Wait briefly in case Chrome splits a phrase across consecutive final chunks
+      const nextIdx = event.results.length;
+      finalizeTimer = setTimeout(() => flushFinal(nextIdx), 450);
+    } else {
+      // Fallback if Chrome keeps delivering interim without marking isFinal
+      const nextIdx = event.results.length;
+      finalizeTimer = setTimeout(() => flushFinal(nextIdx), 1800);
     }
   };
 
   recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-    if (event.error === "aborted" && aborted) return; // we caused it
+    if (event.error === "aborted" || event.error === "no-speech") {
+      // Normal during TTS playback when child listens quietly or TTS yields;
+      // must NOT trigger BARGE_IN_ERROR or disable full-duplex barge-in.
+      return;
+    }
+    if (
+      event.error === "not-allowed" ||
+      event.error === "service-not-allowed" ||
+      event.error === "audio-capture"
+    ) {
+      fatalError = true;
+    }
     cb.onFinal({ kind: "error", error: event.error });
   };
 
   recognition.onend = () => {
-    // Restart unless we aborted intentionally (continuous mode on Chrome may auto-stop)
-    if (!aborted) {
+    if (lastCombined.trim() && !aborted) {
+      flushFinal(0);
+    } else {
+      segmentStart = 0;
+    }
+    if (!aborted && !fatalError) {
+      restartTimer = setTimeout(() => {
+        if (aborted || fatalError) return;
+        try {
+          recognition.start();
+        } catch {
+          // ignore InvalidStateError if already restarting
+        }
+      }, 150);
+    }
+  };
+
+  const sinceAbort = Date.now() - _lastAbortMs;
+  const startTimer = setTimeout(
+    () => {
+      if (aborted) return;
       try {
         recognition.start();
       } catch {
         // ignore
       }
-    }
-  };
-
-  try {
-    recognition.start();
-  } catch {
-    // ignore
-  }
+    },
+    sinceAbort < 120 ? 120 - sinceAbort : 0
+  );
 
   return () => {
     aborted = true;
+    clearTimeout(startTimer);
+    clearTimers();
     try {
+      _lastAbortMs = Date.now();
       recognition.abort();
     } catch {
       // ignore
