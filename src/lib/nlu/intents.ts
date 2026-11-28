@@ -127,3 +127,4 @@ export function detectPostCorrectChoice(
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+

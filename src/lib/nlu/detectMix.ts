@@ -70,3 +70,4 @@ export function detectMix(utterance: string, fallbackLang: Lang = "hinglish"): L
 
   return fallbackLang;
 }
+

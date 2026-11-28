@@ -90,3 +90,4 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
     </main>
   );
 }
+

@@ -51,6 +51,54 @@ const VARIANTS: Array<{ title: string; spec: VisualSpec }> = [
     title: "NumberLine: 4 divisions, hopTo 3 (3/4)",
     spec: { type: "numberline", divisions: 4, hopTo: 3, label: "3/4" },
   },
+  {
+    title: "Roti: 4 pieces shared among 4 people",
+    spec: { type: "roti", pieces: 4, people: 4 },
+  },
+  {
+    title: "Roti: 3 ingredients for 1 person",
+    spec: { type: "roti", pieces: 3, people: 1 },
+  },
+  {
+    title: "Orbit: all planets with labels",
+    spec: { type: "orbit", focus: "all", labels: true },
+  },
+  {
+    title: "Orbit: focus Sun + Mercury",
+    spec: { type: "orbit", focus: "sun", labels: true },
+  },
+  {
+    title: "Orbit: focus Earth",
+    spec: { type: "orbit", focus: "earth", labels: true },
+  },
+  {
+    title: "LightRay: straight",
+    spec: { type: "lightray", scene: "straight" },
+  },
+  {
+    title: "LightRay: shadow",
+    spec: { type: "lightray", scene: "shadow" },
+  },
+  {
+    title: "LightRay: mirror",
+    spec: { type: "lightray", scene: "mirror" },
+  },
+  {
+    title: "Leaf: all photosynthesis inputs & outputs",
+    spec: { type: "leaf", show: ["sun", "water", "co2", "o2", "glucose"] },
+  },
+  {
+    title: "WaterCycle: all stages",
+    spec: { type: "watercycle", stage: "all" },
+  },
+  {
+    title: "WaterCycle: evaporation",
+    spec: { type: "watercycle", stage: "evaporation" },
+  },
+  {
+    title: "WaterCycle: rain",
+    spec: { type: "watercycle", stage: "rain" },
+  },
 ];
 
 export default function VisualsGalleryPage() {
@@ -108,3 +156,4 @@ export default function VisualsGalleryPage() {
     </main>
   );
 }
+

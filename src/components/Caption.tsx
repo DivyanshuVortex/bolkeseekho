@@ -40,3 +40,4 @@ export function Caption({ text }: CaptionProps) {
     </div>
   );
 }
+

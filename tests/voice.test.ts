@@ -20,6 +20,12 @@ describe("isEcho", () => {
     expect(isEcho("namaste aaj kya seekhna", "namaste aaj kya seekhna hai")).toBe(true);
   });
 
+  it("matches Devanagari spoken line against Romanized STT echo", () => {
+    expect(
+      isEcho("namaste aaj kya seekhna", "नमस्ते, आज क्या सीखना है?")
+    ).toBe(true);
+  });
+
   it("returns false when heard words are mostly different from spoken line", () => {
     expect(isEcho("mujhe fractions nahi samajh", "namaste aaj kya seekhna")).toBe(false);
   });

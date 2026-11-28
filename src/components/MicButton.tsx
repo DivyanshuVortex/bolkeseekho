@@ -139,3 +139,4 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
     </div>
   );
 }
+

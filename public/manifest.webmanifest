@@ -1,0 +1,16 @@
+{
+  "name": "BolKeSeekho — बोलकर सीखो",
+  "short_name": "BolKeSeekho",
+  "description": "Voice-first learning companion for Class 6 to 8 students in Hindi, Hinglish, and English.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

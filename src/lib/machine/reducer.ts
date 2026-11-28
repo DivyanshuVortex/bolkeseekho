@@ -168,6 +168,7 @@ export type MachineEvent =
   | { type: "LESSON_FAIL" }
   | { type: "JUDGE_OK"; result: JudgeResponse }
   | { type: "JUDGE_FAIL" }
+  | { type: "BARGE_IN"; transcript: string }
   | { type: "BARGE_IN_ERROR" }
   | { type: "DEBUG_TOGGLE_INTERRUPT" }
   | { type: "DEBUG_TOGGLE_OFFLINE" };
@@ -877,6 +878,45 @@ export function voiceReducer(
       ...state,
       context: { ...ctx, bargeInErrors: errors, interruptMode: mode },
     };
+  }
+
+  // Global BARGE_IN: cancel speech and route transcript directly to the matching LISTEN state
+  if (event.type === "BARGE_IN") {
+    const cmd = detectCommand(event.transcript);
+    if (cmd) {
+      return voiceReducer(state, { type: "COMMAND", command: cmd });
+    }
+    if (
+      phase === "QUESTION_SPEAK" ||
+      phase === "HINT_SPEAK" ||
+      phase === "RETEACH_INTRO" ||
+      phase === "RETEACH_SAY" ||
+      phase === "RETEACH_REASK"
+    ) {
+      return voiceReducer(
+        next(state, "LISTEN_ANSWER", {}, [{ type: "CANCEL_ALL" }]),
+        { type: "TRANSCRIPT", transcript: event.transcript, confidence: 0.9 }
+      );
+    }
+    if (phase === "CONFIRM_SPEAK" || phase === "CONFIRM_CLARIFY_SPEAK") {
+      return voiceReducer(
+        next(state, "LISTEN_CONFIRM", {}, [{ type: "CANCEL_ALL" }]),
+        { type: "TRANSCRIPT", transcript: event.transcript, confidence: 0.9 }
+      );
+    }
+    if (phase === "FEEDBACK_CORRECT") {
+      return voiceReducer(
+        next(state, "LISTEN_CHOICE", {}, [{ type: "CANCEL_ALL" }]),
+        { type: "TRANSCRIPT", transcript: event.transcript, confidence: 0.9 }
+      );
+    }
+    if (isSpeakingPhase(phase)) {
+      return voiceReducer(
+        next(state, "LISTEN_TOPIC", {}, [{ type: "CANCEL_ALL" }]),
+        { type: "TRANSCRIPT", transcript: event.transcript, confidence: 0.9 }
+      );
+    }
+    return state;
   }
 
   if (event.type === "DEBUG_TOGGLE_INTERRUPT") {

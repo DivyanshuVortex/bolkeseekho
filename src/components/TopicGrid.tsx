@@ -84,3 +84,4 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
     </div>
   );
 }
+

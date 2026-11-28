@@ -44,3 +44,4 @@ export function LiveTranscript({ interim, last }: LiveTranscriptProps) {
     </div>
   );
 }
+

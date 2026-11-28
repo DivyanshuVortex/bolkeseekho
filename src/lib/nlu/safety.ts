@@ -69,3 +69,4 @@ export function checkSafety(utterance: string): SafetyResult {
 
   return { safe: true, selfHarm: false, onTopic: true };
 }
+

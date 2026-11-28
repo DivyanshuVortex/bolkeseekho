@@ -87,3 +87,4 @@ export function ControlBar({ lang, paused, onCommand, onResume }: ControlBarProp
     </div>
   );
 }
+

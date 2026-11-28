@@ -244,3 +244,4 @@ export function Pizza({ slices, lit, label, pulseParts }: PizzaProps) {
     </svg>
   );
 }
+

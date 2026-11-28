@@ -75,4 +75,35 @@ describe("evaluate against fractions lesson question", () => {
     expect(evaluate("इसे वाष्पीकरण कहते हैं", exp, [])).toEqual({ verdict: "correct" });
     expect(evaluate("vashpikaran", exp, [])).toEqual({ verdict: "correct" });
   });
+
+  it("evaluates lessons 2–5 expected answers and wrong patterns", () => {
+    const lightQ = LIBRARY_LESSONS.light!.question;
+    expect(evaluate("deewar par parchhai banegi", lightQ.expected, lightQ.wrong)).toEqual({ verdict: "correct" });
+    expect(evaluate("roshni", lightQ.expected, lightQ.wrong)).toEqual({
+      verdict: "wrong",
+      misconception: "confused-light-with-shadow",
+    });
+
+    const solarQ = LIBRARY_LESSONS["solar-system"]!.question;
+    expect(evaluate("Budh grah", solarQ.expected, solarQ.wrong)).toEqual({ verdict: "correct" });
+    expect(evaluate("earth", solarQ.expected, solarQ.wrong)).toEqual({
+      verdict: "wrong",
+      misconception: "guessed-earth",
+    });
+
+    const photoQ = LIBRARY_LESSONS.photosynthesis!.question;
+    expect(evaluate("carbon dioxide", photoQ.expected, photoQ.wrong)).toEqual({ verdict: "correct" });
+    expect(evaluate("oxygen", photoQ.expected, photoQ.wrong)).toEqual({
+      verdict: "wrong",
+      misconception: "mixed-up-intake-and-output",
+    });
+
+    const waterQ = LIBRARY_LESSONS["water-cycle"]!.question;
+    expect(evaluate("vaashpikaran", waterQ.expected, waterQ.wrong)).toEqual({ verdict: "correct" });
+    expect(evaluate("condensation", waterQ.expected, waterQ.wrong)).toEqual({
+      verdict: "wrong",
+      misconception: "mixed-up-evaporation-condensation",
+    });
+  });
 });
+

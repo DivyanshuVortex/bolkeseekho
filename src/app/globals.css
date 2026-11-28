@@ -164,6 +164,15 @@ body {
   animation: bks-bar-lift 0.45s ease-out both;
 }
 
+@keyframes bks-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,

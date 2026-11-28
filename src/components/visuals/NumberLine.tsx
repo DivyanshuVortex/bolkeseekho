@@ -163,3 +163,4 @@ export function NumberLine({ divisions, hopTo, label }: NumberLineProps) {
     </svg>
   );
 }
+

@@ -6,6 +6,11 @@ import { clampVisualSpec } from "@/lib/lessons/schema";
 import { Pizza } from "@/components/visuals/Pizza";
 import { Bar } from "@/components/visuals/Bar";
 import { NumberLine } from "@/components/visuals/NumberLine";
+import { Roti } from "@/components/visuals/Roti";
+import { Orbit } from "@/components/visuals/Orbit";
+import { LightRay } from "@/components/visuals/LightRay";
+import { Leaf } from "@/components/visuals/Leaf";
+import { WaterCycle } from "@/components/visuals/WaterCycle";
 
 /** Render any VisualSpec safely (props clamped, exhaustive switch). */
 export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.ReactNode {
@@ -33,42 +38,15 @@ export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.React
           />
         );
       case "roti":
+        return <Roti pieces={spec.pieces} people={spec.people} />;
       case "orbit":
+        return <Orbit focus={spec.focus} labels={spec.labels} />;
       case "lightray":
+        return <LightRay scene={spec.scene} />;
       case "leaf":
+        return <Leaf show={spec.show} />;
       case "watercycle":
-        // Full SVG components for lessons 2–5 arrive in Phase 7; safe placeholder until then
-        return (
-          <svg
-            viewBox="0 0 320 200"
-            width="100%"
-            height="100%"
-            role="img"
-            aria-label={spec.type}
-            style={{ maxHeight: "200px" }}
-          >
-            <rect
-              x="40"
-              y="30"
-              width="240"
-              height="140"
-              rx="16"
-              fill="#1e293b"
-              stroke="#334155"
-              strokeWidth="2"
-            />
-            <text
-              x="160"
-              y="106"
-              textAnchor="middle"
-              fill="#fef3c7"
-              fontSize="20"
-              fontWeight="700"
-            >
-              {spec.type.toUpperCase()}
-            </text>
-          </svg>
-        );
+        return <WaterCycle stage={spec.stage} />;
     }
   })();
 

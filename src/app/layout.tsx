@@ -6,6 +6,10 @@ export const metadata: Metadata = {
   description:
     "Voice-first learning companion for Class 6–8 students in Hindi-medium schools. Speak Hindi, Hinglish or English.",
   applicationName: "BolKeSeekho",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: "/favicon.svg",
+  },
 };
 
 export const viewport: Viewport = {

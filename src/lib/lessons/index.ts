@@ -1,7 +1,11 @@
-// lessons/index.ts — library registry and topic metadata
+// lessons/index.ts — library registry and topic metadata (all 5 lessons)
 
 import type { Lesson, TopicMeta } from "@/lib/types";
 import { fractionsLesson } from "@/lib/lessons/library/fractions";
+import { lightLesson } from "@/lib/lessons/library/light";
+import { solarSystemLesson } from "@/lib/lessons/library/solarSystem";
+import { photosynthesisLesson } from "@/lib/lessons/library/photosynthesis";
+import { waterCycleLesson } from "@/lib/lessons/library/waterCycle";
 
 export const TOPICS: TopicMeta[] = [
   {
@@ -115,6 +119,10 @@ export const TOPICS: TopicMeta[] = [
 
 export const LIBRARY_LESSONS: Record<string, Lesson> = {
   fractions: fractionsLesson,
+  light: lightLesson,
+  "solar-system": solarSystemLesson,
+  photosynthesis: photosynthesisLesson,
+  "water-cycle": waterCycleLesson,
 };
 
 export function getTopicById(id: string): TopicMeta | undefined {

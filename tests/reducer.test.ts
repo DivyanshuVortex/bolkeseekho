@@ -314,4 +314,38 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     expect(s.context.usingHarderQuestion).toBe(true);
     expect(s.context.caption).toContain("12");
   });
+
+  it("supports command-window mode, BARGE_IN, and auto-switch after 2 BARGE_IN_ERRORs", () => {
+    let s = bootToListenTopic("hinglish");
+    s = runEvents(s, [
+      { type: "DEBUG_TOGGLE_INTERRUPT" },
+      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "SPEECH_END" },
+      { type: "TRANSCRIPT", transcript: "haan" },
+    ]);
+    expect(s.context.interruptMode).toBe("command-window");
+    expect(s.phase).toBe("LESSON_STEP");
+
+    // In command-window mode, SPEECH_END opens COMMAND_WINDOW, SILENCE auto-advances to step 1
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("COMMAND_WINDOW");
+    s = voiceReducer(s, { type: "SILENCE" });
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.stepIndex).toBe(1);
+
+    // BARGE_IN with 'ruko' pauses, 'phir se bolo' replays step 1
+    s = voiceReducer(s, { type: "BARGE_IN", transcript: "ruko" });
+    expect(s.phase).toBe("PAUSED");
+    s = voiceReducer(s, { type: "BARGE_IN", transcript: "phir se bolo" });
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.stepIndex).toBe(1);
+
+    // 2 BARGE_IN_ERRORs flip full-duplex -> command-window
+    s = voiceReducer(s, { type: "DEBUG_TOGGLE_INTERRUPT" });
+    expect(s.context.interruptMode).toBe("full-duplex");
+    s = voiceReducer(s, { type: "BARGE_IN_ERROR" });
+    expect(s.context.interruptMode).toBe("full-duplex");
+    s = voiceReducer(s, { type: "BARGE_IN_ERROR" });
+    expect(s.context.interruptMode).toBe("command-window");
+  });
 });

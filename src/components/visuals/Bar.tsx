@@ -112,3 +112,4 @@ export function Bar({ parts, lit, label }: BarProps) {
     </svg>
   );
 }
+

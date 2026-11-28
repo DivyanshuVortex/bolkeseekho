@@ -11,9 +11,13 @@ import {
 describe("Library lessons validation", () => {
   const lessons = Object.values(LIBRARY_LESSONS);
 
-  it("has at least the fractions lesson", () => {
-    expect(lessons.length).toBeGreaterThanOrEqual(1);
+  it("has all 5 library lessons", () => {
+    expect(lessons.length).toBe(5);
     expect(LIBRARY_LESSONS.fractions).toBeDefined();
+    expect(LIBRARY_LESSONS.light).toBeDefined();
+    expect(LIBRARY_LESSONS["solar-system"]).toBeDefined();
+    expect(LIBRARY_LESSONS.photosynthesis).toBeDefined();
+    expect(LIBRARY_LESSONS["water-cycle"]).toBeDefined();
   });
 
   for (const lesson of lessons) {
@@ -83,3 +87,4 @@ describe("clampVisualSpec", () => {
     });
   });
 });
+

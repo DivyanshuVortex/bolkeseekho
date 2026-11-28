@@ -168,6 +168,11 @@ export function useVoiceMachine() {
                       stopBargeIn?.();
                       rawDispatch({ type: "COMMAND", command: cmd });
                     }
+                  } else if (kind === "barge-in") {
+                    bargedIn = true;
+                    cancelTts();
+                    stopBargeIn?.();
+                    rawDispatch({ type: "BARGE_IN", transcript: res.transcript });
                   }
                 }
               },

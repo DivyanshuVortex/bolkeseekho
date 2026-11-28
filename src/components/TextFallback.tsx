@@ -70,3 +70,4 @@ export function TextFallback({ lang, onSubmit }: TextFallbackProps) {
     </form>
   );
 }
+
