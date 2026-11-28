@@ -31,5 +31,13 @@ export type Effect =
       question: Question;
       utterance: string;
       lang: Lang;
+    }
+  | {
+      type: "FETCH_ASK";
+      topicId?: string;
+      topicLabel: string;
+      question: string;
+      lang: Lang;
+      history: Array<{ role: "user" | "assistant"; text: string }>;
     };
 

@@ -348,4 +348,37 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     s = voiceReducer(s, { type: "BARGE_IN_ERROR" });
     expect(s.context.interruptMode).toBe("command-window");
   });
+
+  it("supports cross-questioning during a lesson and returning to the lesson", () => {
+    let s = runEvents(bootToListenTopic("hinglish"), [
+      { type: "TRANSCRIPT", transcript: "solar system" },
+      { type: "SPEECH_END" },
+      { type: "TRANSCRIPT", transcript: "haan" },
+    ]);
+    expect(s.phase).toBe("LESSON_STEP");
+
+    // Child speaks a cross-question mid-lesson
+    s = voiceReducer(s, {
+      type: "TRANSCRIPT",
+      transcript: "Which planet is the biggest?",
+    });
+    expect(s.phase).toBe("ASK_FETCHING");
+    expect(s.effects.some((e) => e.type === "FETCH_ASK")).toBe(true);
+
+    // Answer arrives -> ASK_SPEAK -> SPEECH_END -> ASK_LISTEN -> CLOSE_ASK returns to LESSON_STEP
+    s = voiceReducer(s, {
+      type: "ASK_OK",
+      answer: { roman: "Jupiter sabse bada hai." },
+      visual: { type: "orbit", focus: "all", labels: true },
+    });
+    expect(s.phase).toBe("ASK_SPEAK");
+    expect(s.context.customVisual?.type).toBe("orbit");
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("ASK_LISTEN");
+
+    s = voiceReducer(s, { type: "CLOSE_ASK" });
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.customVisual).toBeUndefined();
+  });
 });

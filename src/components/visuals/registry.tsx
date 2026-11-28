@@ -1,6 +1,7 @@
-// components/visuals/registry.tsx — exhaustive VisualSpec → SVG renderer with clamping
+// components/visuals/registry.tsx — exhaustive VisualSpec → 2D SVG or 3D Three.js renderer
 
 import React from "react";
+import dynamic from "next/dynamic";
 import type { VisualSpec } from "@/lib/types";
 import { clampVisualSpec } from "@/lib/lessons/schema";
 import { Pizza } from "@/components/visuals/Pizza";
@@ -12,7 +13,12 @@ import { LightRay } from "@/components/visuals/LightRay";
 import { Leaf } from "@/components/visuals/Leaf";
 import { WaterCycle } from "@/components/visuals/WaterCycle";
 
-/** Render any VisualSpec safely (props clamped, exhaustive switch). */
+export const ThreeSceneLazy = dynamic(
+  () => import("@/components/visuals/ThreeScene").then((m) => m.ThreeScene),
+  { ssr: false }
+);
+
+/** Render any VisualSpec safely as 2D SVG (props clamped, exhaustive switch). */
 export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.ReactNode {
   const spec = clampVisualSpec(rawSpec);
 
@@ -55,8 +61,9 @@ export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.React
       key={stepKey}
       style={{
         width: "100%",
-        maxWidth: "360px",
-        height: "225px",
+        height: "100%",
+        maxWidth: "480px",
+        maxHeight: "320px",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

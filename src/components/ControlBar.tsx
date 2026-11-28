@@ -1,5 +1,5 @@
 "use client";
-// components/ControlBar.tsx — Ruko, Phir se, Aage (>=56px touch targets)
+// components/ControlBar.tsx — Ruko, Phir se, Aage, plus Ask Doubt button (>=56px targets)
 
 import React from "react";
 import { getPack } from "@/lib/i18n";
@@ -10,37 +10,44 @@ export interface ControlBarProps {
   paused: boolean;
   onCommand: (cmd: CommandKind) => void;
   onResume: () => void;
+  onAskDoubt?: () => void;
 }
 
-export function ControlBar({ lang, paused, onCommand, onResume }: ControlBarProps) {
+export function ControlBar({
+  lang,
+  paused,
+  onCommand,
+  onResume,
+  onAskDoubt,
+}: ControlBarProps) {
   const ui = getPack(lang).ui;
 
   const btnBase: React.CSSProperties = {
     minHeight: "56px",
-    minWidth: "88px",
+    minWidth: "74px",
     flex: 1,
-    padding: "0.5rem 0.6rem",
+    padding: "0.45rem 0.5rem",
     borderRadius: "0.75rem",
     border: "1px solid #475569",
     background: "var(--color-surface)",
     color: "var(--color-text)",
-    fontSize: "0.95rem",
+    fontSize: "0.9rem",
     fontWeight: 700,
     cursor: "pointer",
     touchAction: "manipulation",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    gap: "0.35rem",
+    gap: "0.3rem",
   };
 
   return (
     <div
       style={{
         display: "flex",
-        gap: "0.5rem",
+        gap: "0.45rem",
         width: "100%",
-        padding: "0 0.75rem",
+        flexWrap: "wrap",
       }}
     >
       {paused ? (
@@ -84,7 +91,22 @@ export function ControlBar({ lang, paused, onCommand, onResume }: ControlBarProp
         <span>{ui.aage}</span>
         <span aria-hidden>⏭</span>
       </button>
+
+      {onAskDoubt && (
+        <button
+          type="button"
+          onClick={onAskDoubt}
+          style={{
+            ...btnBase,
+            background: "#312e81",
+            borderColor: "#6366f1",
+            flex: 1.2,
+          }}
+        >
+          <span aria-hidden>💬</span>
+          <span>{ui.askDoubt}</span>
+        </button>
+      )}
     </div>
   );
 }
-

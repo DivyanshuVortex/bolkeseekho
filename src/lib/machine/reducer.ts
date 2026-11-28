@@ -38,6 +38,7 @@ import type {
   TopicMeta,
   UnderstandResponse,
   JudgeResponse,
+  VisualSpec,
 } from "@/lib/types";
 import type { Effect } from "@/lib/machine/effects";
 
@@ -75,7 +76,15 @@ export type MachinePhase =
   | "LISTEN_CHOICE"
   | "GRACEFUL_EXIT"
   | "NO_MIC_HELP"
-  | "ERROR_RECOVERABLE";
+  | "ERROR_RECOVERABLE"
+  | "ASK_LISTEN"
+  | "ASK_FETCHING"
+  | "ASK_SPEAK";
+
+export interface QaMessage {
+  role: "user" | "assistant";
+  text: string;
+}
 
 export interface MachineContext {
   lang: Lang;
@@ -90,6 +99,9 @@ export interface MachineContext {
   };
   topic?: TopicMeta;
   lesson?: Lesson;
+  customVisual?: VisualSpec;
+  qaHistory: QaMessage[];
+  returnPhaseAfterAsk?: MachinePhase;
   stepIndex: number;
   listenFails: number;
   confirmNos: number;
@@ -168,6 +180,11 @@ export type MachineEvent =
   | { type: "LESSON_FAIL" }
   | { type: "JUDGE_OK"; result: JudgeResponse }
   | { type: "JUDGE_FAIL" }
+  | { type: "START_ASK" }
+  | { type: "ASK_SUBMIT"; question: string }
+  | { type: "ASK_OK"; answer: Line; visual?: VisualSpec }
+  | { type: "ASK_FAIL" }
+  | { type: "CLOSE_ASK" }
   | { type: "BARGE_IN"; transcript: string }
   | { type: "BARGE_IN_ERROR" }
   | { type: "DEBUG_TOGGLE_INTERRUPT" }
@@ -194,6 +211,7 @@ export function createInitialState(): MachineState {
       capabilities: DEFAULT_CAPABILITIES,
       aiEnabled: false,
       forceOffline: false,
+      qaHistory: [],
       stepIndex: 0,
       listenFails: 0,
       confirmNos: 0,
@@ -299,7 +317,55 @@ function isSpeakingPhase(phase: MachinePhase): boolean {
     phase === "RETEACH_SAY" ||
     phase === "RETEACH_REASK" ||
     phase === "FEEDBACK_CORRECT" ||
-    phase === "GRACEFUL_EXIT"
+    phase === "GRACEFUL_EXIT" ||
+    phase === "ASK_SPEAK"
+  );
+}
+
+/** Detect if an utterance looks like a cross-question / follow-up doubt. */
+function isCrossQuestionUtterance(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (lower.includes("?")) return true;
+  return (
+    /\b(big|bigger|biggest|small|smaller|smallest|hot|hottest|cold|far|farthest|ring|rings|why|how|which|compare|bada|chhota|chota|kaunsa|kaun-sa|kyon|kyunki|kitna|kitne|kiske)\b/.test(
+      lower
+    ) || /बड़ा|छोटा|कौन|क्यों|कितना|कितने|कैसा|कैसे/.test(text)
+  );
+}
+
+function submitAsk(state: MachineState, question: string): MachineState {
+  const ctx = state.context;
+  const lang = resolveTurnLang(question, ctx.lang, ctx.activeLang);
+  const topicLabel = ctx.topic
+    ? showLine(ctx.topic.title, lang)
+    : ctx.candidateTopic?.label ?? "General Science";
+  const returnPhase =
+    ctx.returnPhaseAfterAsk ??
+    (state.phase === "ASK_LISTEN" || state.phase === "ASK_SPEAK" || state.phase === "ASK_FETCHING"
+      ? "LESSON_STEP"
+      : state.phase);
+
+  return next(
+    state,
+    "ASK_FETCHING",
+    {
+      activeLang: lang,
+      lastTranscript: question,
+      interimTranscript: "",
+      returnPhaseAfterAsk: returnPhase,
+      qaHistory: [...ctx.qaHistory.slice(-4), { role: "user", text: question }],
+    },
+    [
+      { type: "CANCEL_ALL" },
+      {
+        type: "FETCH_ASK",
+        topicId: ctx.topic?.id ?? ctx.lesson?.topicId,
+        topicLabel,
+        question,
+        lang,
+        history: ctx.qaHistory.slice(-4),
+      },
+    ]
   );
 }
 
@@ -815,6 +881,9 @@ export function voiceReducer(
         candidateTopic: undefined,
         topic: undefined,
         lesson: undefined,
+        customVisual: undefined,
+        qaHistory: [],
+        returnPhaseAfterAsk: undefined,
         stepIndex: 0,
         listenFails: 0,
         confirmNos: 0,
@@ -888,6 +957,63 @@ export function voiceReducer(
     );
   }
 
+  if (event.type === "START_ASK") {
+    const pack = getPack(ctx.activeLang);
+    const returnPhase =
+      phase === "ASK_LISTEN" || phase === "ASK_SPEAK" || phase === "ASK_FETCHING"
+        ? ctx.returnPhaseAfterAsk ?? "PAUSED"
+        : phase === "LESSON_STEP" || phase === "COMMAND_WINDOW"
+        ? "PAUSED"
+        : phase;
+    return next(
+      state,
+      "ASK_LISTEN",
+      {
+        returnPhaseAfterAsk: returnPhase,
+        caption: pack.ui.askDoubtPrompt,
+        interimTranscript: "",
+      },
+      [
+        { type: "CANCEL_ALL" },
+        {
+          type: "LISTEN",
+          lang: ctx.activeLang,
+          timeoutMs: ANSWER_SILENCE_MS,
+          flippedLocale: ctx.flippedLocale,
+          mode: "turn",
+        },
+      ]
+    );
+  }
+
+  if (event.type === "ASK_SUBMIT" && event.question.trim()) {
+    return submitAsk(state, event.question.trim());
+  }
+
+  if (event.type === "CLOSE_ASK") {
+    const backPhase = ctx.returnPhaseAfterAsk ?? (ctx.lesson ? "PAUSED" : "READY");
+    if (backPhase === "PAUSED" && ctx.lesson) {
+      return enterLessonStep(
+        next(state, state.phase, { customVisual: undefined, returnPhaseAfterAsk: undefined }, []),
+        ctx.stepIndex
+      );
+    }
+    if (backPhase === "LISTEN_CHOICE") {
+      return next(
+        state,
+        "LISTEN_CHOICE",
+        { customVisual: undefined, returnPhaseAfterAsk: undefined },
+        [{ type: "CANCEL_ALL" }]
+      );
+    }
+    return next(
+      state,
+      backPhase,
+      { customVisual: undefined, returnPhaseAfterAsk: undefined },
+      [{ type: "CANCEL_ALL" }]
+    );
+  }
+
   if (event.type === "BARGE_IN_ERROR") {
     const errors = ctx.bargeInErrors + 1;
     const mode = errors >= 2 ? "command-window" : ctx.interruptMode;
@@ -925,6 +1051,23 @@ export function voiceReducer(
       return voiceReducer(
         next(state, "LISTEN_CHOICE", {}, [{ type: "CANCEL_ALL" }]),
         { type: "TRANSCRIPT", transcript: event.transcript, confidence: 0.9 }
+      );
+    }
+    if (phase === "ASK_SPEAK") {
+      return next(
+        state,
+        "ASK_LISTEN",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: ANSWER_SILENCE_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]
       );
     }
     if (isSpeakingPhase(phase)) {
@@ -1099,6 +1242,23 @@ export function voiceReducer(
         ]
       );
     }
+    if (phase === "ASK_SPEAK") {
+      return next(
+        state,
+        "ASK_LISTEN",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: ANSWER_SILENCE_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]
+      );
+    }
     if (isSpeakingPhase(phase)) {
       return next(
         state,
@@ -1123,7 +1283,8 @@ export function voiceReducer(
       phase === "LISTEN_CONFIRM" ||
       phase === "LISTEN_ANSWER" ||
       phase === "LISTEN_HINT" ||
-      phase === "LISTEN_CHOICE"
+      phase === "LISTEN_CHOICE" ||
+      phase === "ASK_LISTEN"
     ) {
       return next(state, phase, { interimTranscript: "" }, [
         { type: "CANCEL_ALL" },
@@ -1477,6 +1638,9 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
+          return submitAsk(state, normalizedEvent.transcript);
+        }
       }
       return state;
     }
@@ -1485,6 +1649,9 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
+          return submitAsk(state, normalizedEvent.transcript);
+        }
         // Non-command speech during command-window auto-advances
         return enterLessonStep(state, ctx.stepIndex + 1);
       }
@@ -1501,6 +1668,9 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
+          return submitAsk(state, normalizedEvent.transcript);
+        }
       }
       return state;
     }
@@ -1747,6 +1917,9 @@ export function voiceReducer(
             normalizedEvent.confidence ?? 1
           );
         }
+        if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
+          return submitAsk(state, normalizedEvent.transcript);
+        }
         return next(state, phase, { choiceButtonsProminent: true }, []);
       }
       if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
@@ -1805,6 +1978,66 @@ export function voiceReducer(
           normalizedEvent.transcript,
           normalizedEvent.alternatives ?? [],
           1
+        );
+      }
+      return state;
+    }
+
+    case "ASK_LISTEN": {
+      if (normalizedEvent.type === "TRANSCRIPT" && normalizedEvent.transcript.trim()) {
+        const cmd = detectCommand(normalizedEvent.transcript);
+        if (cmd === "next") {
+          return voiceReducer(state, { type: "CLOSE_ASK" });
+        }
+        return submitAsk(state, normalizedEvent.transcript.trim());
+      }
+      return state;
+    }
+
+    case "ASK_FETCHING": {
+      if (normalizedEvent.type === "ASK_OK") {
+        const ansText = showLine(normalizedEvent.answer, ctx.activeLang);
+        return next(
+          state,
+          "ASK_SPEAK",
+          {
+            caption: ansText,
+            customVisual: normalizedEvent.visual ?? ctx.customVisual,
+            qaHistory: [...ctx.qaHistory.slice(-4), { role: "assistant", text: ansText }],
+          },
+          [
+            { type: "CANCEL_ALL" },
+            speakEffect(normalizedEvent.answer, ctx.activeLang, ctx.slowerMode),
+          ]
+        );
+      }
+      if (normalizedEvent.type === "ASK_FAIL") {
+        const pack = getPack(ctx.activeLang);
+        return next(
+          state,
+          "ASK_LISTEN",
+          { caption: pack.ui.askDoubtPrompt },
+          []
+        );
+      }
+      return state;
+    }
+
+    case "ASK_SPEAK": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return next(
+          state,
+          "ASK_LISTEN",
+          { interimTranscript: "" },
+          [
+            {
+              type: "LISTEN",
+              lang: ctx.activeLang,
+              timeoutMs: ANSWER_SILENCE_MS,
+              flippedLocale: ctx.flippedLocale,
+              mode: "turn",
+            },
+          ]
         );
       }
       return state;

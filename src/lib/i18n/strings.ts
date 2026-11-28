@@ -44,6 +44,11 @@ export interface Strings {
     chooseTopic: string;
     typePlaceholder: string;
     send: string;
+    askDoubt: string;
+    askDoubtPrompt: string;
+    backToLesson: string;
+    askPlaceholder: string;
+    dragHint3d: string;
     aiLabel: string;
     offlineLabel: string;
     insecureContextHelp: string;

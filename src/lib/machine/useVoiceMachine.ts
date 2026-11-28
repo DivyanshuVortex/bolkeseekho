@@ -301,6 +301,34 @@ export function useVoiceMachine() {
           }
           break;
         }
+
+        case "FETCH_ASK": {
+          try {
+            const resp = await fetch("/api/ask", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                topicId: eff.topicId,
+                topicLabel: eff.topicLabel,
+                question: eff.question,
+                lang: eff.lang,
+                history: eff.history,
+              }),
+            });
+            if (!resp.ok) throw new Error(String(resp.status));
+            const data = await resp.json();
+            if (active) {
+              rawDispatch({
+                type: "ASK_OK",
+                answer: data.answer,
+                visual: data.visual,
+              });
+            }
+          } catch {
+            if (active) rawDispatch({ type: "ASK_FAIL" });
+          }
+          break;
+        }
       }
     };
 

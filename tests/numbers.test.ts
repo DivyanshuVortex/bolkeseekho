@@ -3,6 +3,7 @@
 import { describe, it, expect } from "vitest";
 import { parseNumbersAndFractions } from "@/lib/answers/numbers";
 import { evaluate } from "@/lib/answers/evaluate";
+import { answerCrossQuestionOffline } from "@/lib/answers/crossQuestions";
 import { LIBRARY_LESSONS } from "@/lib/lessons";
 
 describe("parseNumbersAndFractions", () => {
@@ -104,6 +105,20 @@ describe("evaluate against fractions lesson question", () => {
       verdict: "wrong",
       misconception: "mixed-up-evaporation-condensation",
     });
+  });
+
+  it("answers offline cross-questions (e.g. biggest/smallest planet, fraction size)", () => {
+    const big = answerCrossQuestionOffline("solar-system", "Which planet is the biggest?");
+    expect(big.matched).toBe(true);
+    expect(big.answer.en).toContain("Jupiter");
+
+    const small = answerCrossQuestionOffline("solar-system", "sabse chhota grah kaunsa hai?");
+    expect(small.matched).toBe(true);
+    expect(small.answer.roman).toContain("Mercury");
+
+    const frac = answerCrossQuestionOffline("fractions", "which is bigger 1/2 or 1/4?");
+    expect(frac.matched).toBe(true);
+    expect(frac.answer.en).toContain("1/2");
   });
 });
 

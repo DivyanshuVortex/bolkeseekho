@@ -9,6 +9,7 @@ import { GET as healthGet } from "@/app/api/health/route";
 import { POST as understandPost } from "@/app/api/understand/route";
 import { POST as lessonPost } from "@/app/api/lesson/route";
 import { POST as judgePost } from "@/app/api/judge/route";
+import { POST as askPost } from "@/app/api/ask/route";
 import { LIBRARY_LESSONS } from "@/lib/lessons";
 
 describe("LLM utilities", () => {
@@ -115,5 +116,22 @@ describe("API routes without LLM_API_KEY (OFFLINE mode)", () => {
     const res = await judgePost(req);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "key_not_set" });
+  });
+
+  it("/api/ask falls back cleanly to offline KB without LLM_API_KEY", async () => {
+    const req = new Request("http://localhost/api/ask", {
+      method: "POST",
+      body: JSON.stringify({
+        topicId: "solar-system",
+        topicLabel: "Solar System",
+        question: "Which planet is bigger?",
+        lang: "en",
+      }),
+    });
+    const res = await askPost(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.source).toBe("offline");
+    expect(data.answer.en).toContain("Jupiter");
   });
 });
