@@ -87,6 +87,17 @@ export const hi: Strings = {
     roman: "Yeh padhai wali baat nahi lag rahi. Chalo, kuch seekhte hain!",
     en: "That does not sound like schoolwork. Let us learn something!",
   },
+  selfHarmHelp: {
+    hi: "अगर तुम परेशान हो या चोट लगी है, तो किसी बड़े जैसे मम्मी-पापा या टीचर से बात करो। तुम 1098 (CHILDLINE) पर भी कॉल कर सकते हो।",
+    roman:
+      "Agar tum pareshan ho ya chot lagi hai, toh kisi bade jaise mummy-papa ya teacher se baat karo. Tum 1098 (CHILDLINE) par bhi call kar sakte ho.",
+    en: "If you are hurting or upset, please talk to a trusted grown-up like a parent or teacher. You can also call CHILDLINE at 1098.",
+  },
+  aiNotSetNote: {
+    hi: "AI लेसन अभी बंद हैं (key नहीं लगी है)। नीचे से कोई विषय चुनो!",
+    roman: "AI lessons abhi band hain (key not set). Neeche se koi topic chuno!",
+    en: "AI lessons are off (key not set). Pick a topic below!",
+  },
   buildingLesson: {
     hi: "एक मिनट, लेसन तैयार करते हैं।",
     roman: "Ek minute, lesson taiyaar karte hain.",
@@ -123,4 +134,33 @@ export const hi: Strings = {
     roman: "Haan ya nahi?",
     en: "Yes or no?",
   },
+  ui: {
+    chooseLang: "अपनी भाषा चुनो",
+    tapToSpeak: "बोलने के लिए दबाओ",
+    listening: "सुन रहा हूँ...",
+    speaking: "बोल रहा हूँ...",
+    thinking: "सोच रहा हूँ...",
+    blocked: "माइक बंद है",
+    ruko: "रुको",
+    phirSe: "फिर से",
+    aage: "आगे",
+    play: "चालू करो",
+    tryAgain: "फिर से कोशिश करो",
+    goSlower: "धीरे चलो",
+    comeBackLater: "बाद में आओ",
+    harderQuestion: "थोड़ा मुश्किल सवाल",
+    newTopic: "नया टॉपिक",
+    chooseTopic: "कोई विषय चुनो",
+    typePlaceholder: "यहाँ लिखकर भी पूछ सकते हो...",
+    send: "भेजो",
+    aiLabel: "AI",
+    offlineLabel: "Offline",
+    insecureContextHelp: "माइक चलाने के लिए localhost या https पर खोलो।",
+    micSteps: [
+      "1. ऊपर address bar में ताले (🔒) या mic के निशान पर दबाओ",
+      "2. Microphone को 'Allow' चुनो",
+      "3. नीचे 'फिर से कोशिश करो' दबाओ",
+    ],
+  },
 };
+

@@ -42,6 +42,12 @@ export const en: Strings = {
   offTopicSteer: {
     en: "That does not sound like schoolwork. Let us learn something!",
   },
+  selfHarmHelp: {
+    en: "If you are hurting or upset, please talk to a trusted grown-up like a parent or teacher. You can also call CHILDLINE at 1098.",
+  },
+  aiNotSetNote: {
+    en: "AI lessons are off because the key is not set. Pick a topic below!",
+  },
   buildingLesson: {
     en: "One moment, getting your lesson ready.",
   },
@@ -63,4 +69,33 @@ export const en: Strings = {
   haaYaNahi: {
     en: "Yes or no?",
   },
+  ui: {
+    chooseLang: "Choose your language",
+    tapToSpeak: "Tap to speak",
+    listening: "Listening...",
+    speaking: "Speaking...",
+    thinking: "Thinking...",
+    blocked: "Mic blocked",
+    ruko: "Pause",
+    phirSe: "Repeat",
+    aage: "Next",
+    play: "Resume",
+    tryAgain: "Try again",
+    goSlower: "Go slower",
+    comeBackLater: "Come back later",
+    harderQuestion: "Harder question",
+    newTopic: "New topic",
+    chooseTopic: "Pick a topic",
+    typePlaceholder: "Or type your message here...",
+    send: "Send",
+    aiLabel: "AI",
+    offlineLabel: "Offline",
+    insecureContextHelp: "Open on localhost or https to use the microphone.",
+    micSteps: [
+      "1. Tap the lock (🔒) or mic icon in the address bar",
+      "2. Set Microphone to 'Allow'",
+      "3. Tap 'Try again' below",
+    ],
+  },
 };
+

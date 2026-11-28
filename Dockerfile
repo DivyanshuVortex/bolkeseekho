@@ -19,3 +19,4 @@ COPY --from=build /app/.next/static ./.next/static
 USER node
 EXPOSE 3000
 CMD node server.js
+

@@ -33,6 +33,10 @@ export interface ListenOptions {
   onInterim?: (text: string) => void;
   /** If set, flip the locale on retry (hi-IN → en-IN, en-IN → hi-IN). */
   flippedLocale?: boolean;
+  /** Override silence watchdog timeout in ms (defaults to NO_SPEECH_MS). */
+  timeoutMs?: number;
+  /** Optional abort signal so the effect runner can stop Chrome STT immediately on cleanup. */
+  signal?: AbortSignal;
 }
 
 // ---------------------------------------------------------------------------
@@ -41,7 +45,6 @@ export interface ListenOptions {
 
 // Chrome's Speech Recognition constructor — accessed via the window to avoid
 // TS "not defined at module scope" errors (the global is browser-only).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SpeechRecognitionCtor = new () => SpeechRecognition;
 
 function getSpeechRecognition(): SpeechRecognitionCtor | null {
@@ -95,6 +98,7 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
       if (finished) return;
       finished = true;
       if (watchdog) clearTimeout(watchdog);
+      opts.signal?.removeEventListener("abort", onAbortSignal);
       try {
         recognition.abort();
       } catch {
@@ -103,14 +107,23 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
       resolve(result);
     };
 
-    // Own watchdog: if no interim result within NO_SPEECH_MS, treat as silence.
+    const onAbortSignal = () => {
+      done({ kind: "silence" });
+    };
+    if (opts.signal?.aborted) {
+      done({ kind: "silence" });
+      return;
+    }
+    opts.signal?.addEventListener("abort", onAbortSignal, { once: true });
+
+    // Own watchdog: if no interim result within timeoutMs, treat as silence.
     // Chrome's built-in timeout is inconsistent across devices.
     const startWatchdog = () => {
       watchdog = setTimeout(() => {
         if (!gotInterim) {
           done({ kind: "silence" });
         }
-      }, NO_SPEECH_MS);
+      }, opts.timeoutMs ?? NO_SPEECH_MS);
     };
 
     recognition.onstart = () => {

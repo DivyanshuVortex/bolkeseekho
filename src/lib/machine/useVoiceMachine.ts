@@ -1,0 +1,317 @@
+"use client";
+// machine/useVoiceMachine.ts — connects pure voiceReducer + effect runner to React & browser adapters
+
+import { useEffect, useReducer, useRef, useCallback } from "react";
+import { loadLang, saveLang } from "@/lib/storage";
+import { detectCapabilities } from "@/lib/voice/support";
+import {
+  cancel as cancelTts,
+  notifyUserGesture,
+  setTtsLang,
+  setTtsMode,
+  speak,
+  tryAutoplay,
+} from "@/lib/voice/tts";
+import { listen, startBargeIn } from "@/lib/voice/stt";
+import { classifyInterrupt } from "@/lib/voice/echoGuard";
+import { detectCommand } from "@/lib/nlu/intents";
+import {
+  createInitialState,
+  voiceReducer,
+  type MachineEvent,
+  type MachineState,
+} from "@/lib/machine/reducer";
+import type { Effect } from "@/lib/machine/effects";
+import type { Lang } from "@/lib/types";
+
+export function useVoiceMachine() {
+  const [state, rawDispatch] = useReducer(voiceReducer, undefined, createInitialState);
+  const cleanupRef = useRef<Array<() => void>>([]);
+  const bootedRef = useRef(false);
+
+  const runCleanup = useCallback(() => {
+    for (const fn of cleanupRef.current) {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    }
+    cleanupRef.current = [];
+  }, []);
+
+  const dispatch = useCallback((event: MachineEvent) => {
+    // Any user tap unlocks Chrome audio autoplay
+    if (
+      event.type === "SELECT_LANG" ||
+      event.type === "MIC_TAP" ||
+      event.type === "SELECT_TOPIC" ||
+      event.type === "COMMAND" ||
+      event.type === "RESUME" ||
+      event.type === "CHOICE_HARDER" ||
+      event.type === "CHOICE_NEW_TOPIC" ||
+      event.type === "GO_SLOWER" ||
+      event.type === "TEXT_SUBMIT" ||
+      event.type === "RETRY_MIC"
+    ) {
+      notifyUserGesture();
+    }
+    rawDispatch(event);
+  }, []);
+
+  // Boot once on mount
+  useEffect(() => {
+    if (bootedRef.current) return;
+    bootedRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      const saved = loadLang();
+      const savedLang: Lang | null =
+        saved === "hi" || saved === "hinglish" || saved === "en" ? saved : null;
+      const bootLang: Lang = savedLang ?? "hi";
+
+      const [caps, healthRes] = await Promise.all([
+        detectCapabilities(bootLang),
+        fetch("/api/health")
+          .then((r) => r.json())
+          .catch(() => ({ ok: true, ai: false })),
+      ]);
+
+      if (cancelled) return;
+      setTtsMode(caps.ttsMode);
+      setTtsLang(bootLang);
+
+      rawDispatch({
+        type: "BOOT_COMPLETE",
+        capabilities: caps,
+        savedLang,
+        aiEnabled: healthRes?.ai === true,
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Effect runner: runs whenever state.seq advances
+  useEffect(() => {
+    if (state.effects.length === 0) return;
+    let active = true;
+
+    const runEffect = async (eff: Effect) => {
+      switch (eff.type) {
+        case "CANCEL_ALL": {
+          runCleanup();
+          cancelTts();
+          break;
+        }
+
+        case "SAVE_LANG": {
+          saveLang(eff.lang);
+          setTtsLang(eff.lang);
+          break;
+        }
+
+        case "TRY_AUTOPLAY": {
+          setTtsLang(eff.lang);
+          const ok = await tryAutoplay(eff.text);
+          if (!active) return;
+          rawDispatch({ type: ok ? "AUTOPLAY_OK" : "AUTOPLAY_BLOCKED" });
+          break;
+        }
+
+        case "SPEAK": {
+          setTtsLang(eff.lang);
+          let stopBargeIn: (() => void) | null = null;
+          let bargedIn = false;
+
+          if (eff.allowBargeIn) {
+            stopBargeIn = startBargeIn(eff.lang, {
+              onInterim: (interim) => {
+                if (!active) return;
+                const kind = classifyInterrupt(
+                  interim,
+                  eff.speechText,
+                  state.context.interruptMode
+                );
+                if (kind === "command") {
+                  const cmd = detectCommand(interim);
+                  if (cmd) {
+                    bargedIn = true;
+                    cancelTts();
+                    stopBargeIn?.();
+                    rawDispatch({ type: "COMMAND", command: cmd });
+                  }
+                } else if (kind === "barge-in") {
+                  rawDispatch({ type: "INTERIM", text: interim });
+                }
+              },
+              onFinal: (res) => {
+                if (!active) return;
+                if (res.kind === "error") {
+                  rawDispatch({ type: "BARGE_IN_ERROR" });
+                  return;
+                }
+                if (res.kind === "transcript" && res.transcript) {
+                  const kind = classifyInterrupt(
+                    res.transcript,
+                    eff.speechText,
+                    state.context.interruptMode
+                  );
+                  if (kind === "command") {
+                    const cmd = detectCommand(res.transcript);
+                    if (cmd) {
+                      bargedIn = true;
+                      cancelTts();
+                      stopBargeIn?.();
+                      rawDispatch({ type: "COMMAND", command: cmd });
+                    }
+                  }
+                }
+              },
+            });
+            cleanupRef.current.push(() => stopBargeIn?.());
+          }
+
+          cleanupRef.current.push(() => cancelTts());
+
+          try {
+            await speak(eff.speechText, { rate: eff.rate });
+          } catch {
+            // Treat TTS errors gracefully so the flow never hangs
+          }
+
+          stopBargeIn?.();
+          if (active && !bargedIn) {
+            rawDispatch({ type: "SPEECH_END" });
+          }
+          break;
+        }
+
+        case "LISTEN": {
+          const ac = new AbortController();
+          cleanupRef.current.push(() => {
+            ac.abort();
+          });
+
+          const res = await listen({
+            lang: eff.lang,
+            flippedLocale: eff.flippedLocale,
+            timeoutMs: eff.timeoutMs,
+            signal: ac.signal,
+            onInterim: (text) => {
+              if (!active || ac.signal.aborted) return;
+              rawDispatch({ type: "INTERIM", text });
+            },
+          });
+
+          if (!active || ac.signal.aborted) return;
+
+          if (res.kind === "transcript") {
+            const bestAlt = res.alternatives?.[0];
+            rawDispatch({
+              type: "TRANSCRIPT",
+              transcript: res.transcript ?? "",
+              alternatives: res.alternatives,
+              confidence: bestAlt?.confidence ?? 0,
+            });
+          } else if (res.kind === "silence") {
+            rawDispatch({ type: "SILENCE" });
+          } else if (res.kind === "no-mic") {
+            rawDispatch({ type: "NO_MIC", error: res.error });
+          } else if (res.kind === "network-error") {
+            rawDispatch({ type: "NETWORK_ERROR", error: res.error });
+          } else {
+            rawDispatch({ type: "SILENCE" });
+          }
+          break;
+        }
+
+        case "START_TIMER": {
+          const timer = setTimeout(() => {
+            if (active) rawDispatch({ type: "TIMER_EXPIRED" });
+          }, eff.ms);
+          cleanupRef.current.push(() => clearTimeout(timer));
+          break;
+        }
+
+        case "FETCH_UNDERSTAND": {
+          try {
+            const resp = await fetch("/api/understand", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                utterance: eff.utterance,
+                lang: eff.lang,
+              }),
+            });
+            if (!resp.ok) throw new Error(String(resp.status));
+            const data = await resp.json();
+            if (active) rawDispatch({ type: "UNDERSTAND_OK", result: data });
+          } catch {
+            if (active) rawDispatch({ type: "UNDERSTAND_FAIL" });
+          }
+          break;
+        }
+
+        case "FETCH_LESSON": {
+          try {
+            const resp = await fetch("/api/lesson", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                topicId: eff.topicId,
+                topicLabel: eff.topicLabel,
+                lang: eff.lang,
+              }),
+            });
+            if (!resp.ok) throw new Error(String(resp.status));
+            const data = await resp.json();
+            if (active) rawDispatch({ type: "LESSON_OK", lesson: data.lesson });
+          } catch {
+            if (active) rawDispatch({ type: "LESSON_FAIL" });
+          }
+          break;
+        }
+
+        case "FETCH_JUDGE": {
+          try {
+            const resp = await fetch("/api/judge", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                lessonId: eff.lessonId,
+                question: eff.question,
+                utterance: eff.utterance,
+                lang: eff.lang,
+              }),
+            });
+            if (!resp.ok) throw new Error(String(resp.status));
+            const data = await resp.json();
+            if (active) rawDispatch({ type: "JUDGE_OK", result: data });
+          } catch {
+            if (active) rawDispatch({ type: "JUDGE_FAIL" });
+          }
+          break;
+        }
+      }
+    };
+
+    (async () => {
+      for (const eff of state.effects) {
+        if (!active) break;
+        await runEffect(eff);
+      }
+    })();
+
+    return () => {
+      active = false;
+      runCleanup();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.seq]);
+
+  return { state: state as MachineState, dispatch };
+}

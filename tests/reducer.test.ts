@@ -1,0 +1,317 @@
+// tests/reducer.test.ts — pure state machine tests covering the golden path + every failure/edge path (spec §7 & §14)
+
+import { describe, it, expect } from "vitest";
+import {
+  createInitialState,
+  voiceReducer,
+  type MachineEvent,
+  type MachineState,
+} from "@/lib/machine/reducer";
+import type { Capabilities } from "@/lib/types";
+
+const CAPS_OK: Capabilities = {
+  hasSTT: true,
+  hasTTS: true,
+  isSecure: true,
+  ttsMode: "voice",
+  sttLocale: "hi-IN",
+};
+
+function runEvents(start: MachineState, events: MachineEvent[]): MachineState {
+  return events.reduce(voiceReducer, start);
+}
+
+function bootToListenTopic(lang: "hi" | "hinglish" | "en" = "hinglish"): MachineState {
+  return runEvents(createInitialState(), [
+    { type: "BOOT_COMPLETE", capabilities: CAPS_OK, savedLang: null, aiEnabled: false },
+    { type: "SELECT_LANG", lang },
+    { type: "SPEECH_END" },
+  ]);
+}
+
+function goToListenAnswer(): MachineState {
+  return runEvents(bootToListenTopic("hinglish"), [
+    { type: "SILENCE" }, // fail 1 -> RETRY_LISTEN_SPEAK
+    { type: "SPEECH_END" }, // LISTEN_TOPIC
+    { type: "SILENCE" }, // fail 2 -> TOPIC_GRID
+    { type: "SELECT_TOPIC", topicId: "fractions" }, // BUILD -> LESSON_STEP 0
+    { type: "SPEECH_END" }, // step 1
+    { type: "SPEECH_END" }, // step 2
+    { type: "SPEECH_END" }, // step 3
+    { type: "SPEECH_END" }, // step 4
+    { type: "SPEECH_END" }, // QUESTION_SPEAK
+    { type: "SPEECH_END" }, // LISTEN_ANSWER
+  ]);
+}
+
+describe("Voice Machine — Golden Path", () => {
+  it("runs end-to-end: greeting → topic → confirm → 5 pizza steps → ruko/aage → das → bar reteach → do bata aath → Shabaash", () => {
+    // 1. Boot -> LANG_SELECT -> GREETING -> LISTEN_TOPIC
+    let s = bootToListenTopic("hinglish");
+    expect(s.phase).toBe("LISTEN_TOPIC");
+
+    // 2. Child says struggling fractions sentence -> CONFIRM_SPEAK -> LISTEN_CONFIRM
+    s = voiceReducer(s, {
+      type: "TRANSCRIPT",
+      transcript: "Mujhe fractions samajh nahi aa rahe",
+      confidence: 0.9,
+    });
+    expect(s.phase).toBe("CONFIRM_SPEAK");
+    expect(s.context.caption.toLowerCase()).toContain("dikkat");
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("LISTEN_CONFIRM");
+
+    // 3. Child says 'haan' -> BUILD (instant library) -> LESSON_STEP 0
+    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan", confidence: 0.95 });
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.stepIndex).toBe(0);
+    expect(s.context.lesson?.id).toBe("fractions-v1");
+
+    // 4. Advance to step 1, test 'ruko' (PAUSED) then 'aage' (step 2)
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.context.stepIndex).toBe(1);
+
+    s = voiceReducer(s, { type: "COMMAND", command: "stop" });
+    expect(s.phase).toBe("PAUSED");
+
+    s = voiceReducer(s, { type: "COMMAND", command: "next" });
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.stepIndex).toBe(2);
+
+    // 5. Finish remaining steps (2 -> 3 -> 4 -> QUESTION_SPEAK)
+    s = runEvents(s, [
+      { type: "SPEECH_END" }, // step 3
+      { type: "SPEECH_END" }, // step 4
+      { type: "SPEECH_END" }, // QUESTION_SPEAK
+    ]);
+    expect(s.phase).toBe("QUESTION_SPEAK");
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("LISTEN_ANSWER");
+
+    // 6. Wrong answer 'das' -> RETEACH_INTRO (chocolate bar)
+    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "das", confidence: 0.9 });
+    expect(s.phase).toBe("RETEACH_INTRO");
+    expect(s.context.lastMisconception).toBe("added-the-numbers");
+    expect(s.context.lesson?.reteach[0].visual.type).toBe("bar");
+    expect(s.context.caption).toContain("Achha try");
+
+    // Step through reteach lines + re-ask -> LISTEN_ANSWER (reteachCount = 1)
+    s = runEvents(s, [
+      { type: "SPEECH_END" }, // RETEACH_SAY 0
+      { type: "SPEECH_END" }, // RETEACH_SAY 1
+      { type: "SPEECH_END" }, // RETEACH_REASK
+      { type: "SPEECH_END" }, // LISTEN_ANSWER
+    ]);
+    expect(s.phase).toBe("LISTEN_ANSWER");
+    expect(s.context.reteachCount).toBe(1);
+
+    // 7. Correct answer 'do bata aath' -> FEEDBACK_CORRECT -> LISTEN_CHOICE
+    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "do bata aath", confidence: 0.9 });
+    expect(s.phase).toBe("FEEDBACK_CORRECT");
+    expect(s.context.caption.toLowerCase()).toContain("shabaash");
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("LISTEN_CHOICE");
+  });
+});
+
+describe("Voice Machine — Failure & Edge Paths", () => {
+  it("unsupported browser goes to UNSUPPORTED and accepts text submit", () => {
+    let s = voiceReducer(createInitialState(), {
+      type: "BOOT_COMPLETE",
+      capabilities: { ...CAPS_OK, hasSTT: false },
+      savedLang: "hinglish",
+      aiEnabled: false,
+    });
+    expect(s.phase).toBe("UNSUPPORTED");
+
+    s = voiceReducer(s, { type: "TEXT_SUBMIT", text: "fractions batao" });
+    expect(s.phase).toBe("CONFIRM_SPEAK");
+  });
+
+  it("handles 2 silences/not-heards with locale flip, then opens TOPIC_GRID", () => {
+    let s = bootToListenTopic("hi");
+    expect(s.context.flippedLocale).toBe(false);
+
+    // 1st silence -> RETRY_LISTEN_SPEAK with flipped locale
+    s = voiceReducer(s, { type: "SILENCE" });
+    expect(s.phase).toBe("RETRY_LISTEN_SPEAK");
+    expect(s.context.listenFails).toBe(1);
+    expect(s.context.flippedLocale).toBe(true);
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("LISTEN_TOPIC");
+
+    // 2nd silence -> TOPIC_GRID
+    s = voiceReducer(s, { type: "SILENCE" });
+    expect(s.phase).toBe("TOPIC_GRID");
+  });
+
+  it("rejects low confidence when topic score < 0.75, but never rejects strong topic match", () => {
+    const s0 = bootToListenTopic("hinglish");
+    // Low confidence + garbage -> treated as not heard
+    const notHeard = voiceReducer(s0, {
+      type: "TRANSCRIPT",
+      transcript: "blabla xyz",
+      confidence: 0.2,
+    });
+    expect(notHeard.phase).toBe("RETRY_LISTEN_SPEAK");
+
+    // Low confidence + strong topic match -> still accepted!
+    const strong = voiceReducer(s0, {
+      type: "TRANSCRIPT",
+      transcript: "fractions batao",
+      confidence: 0.2,
+    });
+    expect(strong.phase).toBe("CONFIRM_SPEAK");
+  });
+
+  it("handles confirm no with a different topic directly, and 3 nos to TOPIC_GRID", () => {
+    let s = bootToListenTopic("hinglish");
+    s = runEvents(s, [
+      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "SPEECH_END" },
+    ]);
+    expect(s.phase).toBe("LISTEN_CONFIRM");
+
+    // 'nahi mujhe light padhni hai' -> jumps straight to CONFIRM_SPEAK for light
+    const switched = voiceReducer(s, {
+      type: "TRANSCRIPT",
+      transcript: "nahi mujhe light padhni hai",
+    });
+    expect(switched.phase).toBe("CONFIRM_SPEAK");
+    expect(switched.context.candidateTopic?.topicId).toBe("light");
+
+    // 3 plain 'nahi's -> TOPIC_GRID
+    s = runEvents(s, [
+      { type: "TRANSCRIPT", transcript: "nahi" }, // no #1 -> CONFIRM_NO_SPEAK
+      { type: "SPEECH_END" }, // LISTEN_TOPIC
+      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "SPEECH_END" }, // LISTEN_CONFIRM
+      { type: "TRANSCRIPT", transcript: "nahi" }, // no #2 -> CONFIRM_NO_SPEAK
+      { type: "SPEECH_END" }, // LISTEN_TOPIC
+      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "SPEECH_END" }, // LISTEN_CONFIRM
+      { type: "TRANSCRIPT", transcript: "nahi" }, // no #3 -> TOPIC_GRID
+    ]);
+    expect(s.phase).toBe("TOPIC_GRID");
+  });
+
+  it("handles unclear confirm by asking 'haan ya nahi?' once then TOPIC_GRID", () => {
+    let s = bootToListenTopic("hinglish");
+    s = runEvents(s, [
+      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "SPEECH_END" },
+      { type: "SILENCE" },
+    ]);
+    expect(s.phase).toBe("CONFIRM_CLARIFY_SPEAK");
+    s = runEvents(s, [{ type: "SPEECH_END" }, { type: "SILENCE" }]);
+    expect(s.phase).toBe("TOPIC_GRID");
+  });
+
+  it("handles off-topic and self-harm steering without counting listenFails", () => {
+    const s0 = bootToListenTopic("hinglish");
+    const offTopic = voiceReducer(s0, {
+      type: "TRANSCRIPT",
+      transcript: "cricket ka score batao",
+    });
+    expect(offTopic.phase).toBe("STEER");
+    expect(offTopic.context.listenFails).toBe(0);
+
+    const selfHarm = voiceReducer(s0, {
+      type: "TRANSCRIPT",
+      transcript: "I want to hurt myself",
+    });
+    expect(selfHarm.phase).toBe("STEER");
+    expect(selfHarm.context.caption).toContain("1098");
+  });
+
+  it("handles answer silence -> HINT_OFFER -> hint -> second silence -> GRACEFUL_EXIT", () => {
+    let s = goToListenAnswer();
+    expect(s.phase).toBe("LISTEN_ANSWER");
+
+    // 1st silence -> HINT_OFFER
+    s = voiceReducer(s, { type: "SILENCE" });
+    expect(s.phase).toBe("HINT_OFFER");
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("LISTEN_HINT");
+
+    // Say yes -> HINT_SPEAK -> LISTEN_ANSWER
+    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan" });
+    expect(s.phase).toBe("HINT_SPEAK");
+    expect(s.context.hintUsed).toBe(true);
+
+    s = voiceReducer(s, { type: "SPEECH_END" });
+    expect(s.phase).toBe("LISTEN_ANSWER");
+
+    // 2nd silence -> GRACEFUL_EXIT
+    s = voiceReducer(s, { type: "SILENCE" });
+    expect(s.phase).toBe("GRACEFUL_EXIT");
+
+    // Go slower replays step 0 with slowerMode=true
+    s = voiceReducer(s, { type: "GO_SLOWER" });
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.slowerMode).toBe(true);
+    expect(s.context.stepIndex).toBe(0);
+  });
+
+  it("goes to GRACEFUL_EXIT after MAX_RETEACH (2) unsuccessful re-teaches", () => {
+    let s = runEvents(goToListenAnswer(), [
+      // Wrong #1 -> Reteach 0
+      { type: "TRANSCRIPT", transcript: "das" },
+      { type: "SPEECH_END" },
+      { type: "SPEECH_END" },
+      { type: "SPEECH_END" },
+      { type: "SPEECH_END" }, // LISTEN_ANSWER (reteachCount=1)
+      // Wrong #2 -> Reteach 1 (NumberLine)
+      { type: "TRANSCRIPT", transcript: "chhe" },
+    ]);
+    expect(s.phase).toBe("RETEACH_INTRO");
+
+    s = runEvents(s, [
+      { type: "SPEECH_END" },
+      { type: "SPEECH_END" },
+      { type: "SPEECH_END" },
+      { type: "SPEECH_END" }, // LISTEN_ANSWER (reteachCount=2)
+      // Wrong #3 -> GRACEFUL_EXIT
+      { type: "TRANSCRIPT", transcript: "2" },
+    ]);
+    expect(s.phase).toBe("GRACEFUL_EXIT");
+  });
+
+  it("handles NO_MIC and NETWORK_ERROR", () => {
+    const s0 = bootToListenTopic("hinglish");
+    const noMic = voiceReducer(s0, { type: "NO_MIC", error: "not-allowed" });
+    expect(noMic.phase).toBe("NO_MIC_HELP");
+
+    const netErr = voiceReducer(s0, { type: "NETWORK_ERROR", error: "network" });
+    expect(netErr.phase).toBe("ERROR_RECOVERABLE");
+  });
+
+  it("switches activeLang dynamically on language mix without overwriting stored preference", () => {
+    const s0 = bootToListenTopic("hi");
+    const s1 = voiceReducer(s0, {
+      type: "TRANSCRIPT",
+      transcript: "Explain fractions please",
+      confidence: 0.9,
+    });
+    expect(s1.context.activeLang).toBe("en");
+    expect(s1.context.lang).toBe("hi");
+  });
+
+  it("handles harder question flow after FEEDBACK_CORRECT", () => {
+    let s = runEvents(goToListenAnswer(), [
+      { type: "TRANSCRIPT", transcript: "2/8" },
+      { type: "SPEECH_END" }, // LISTEN_CHOICE
+    ]);
+    expect(s.phase).toBe("LISTEN_CHOICE");
+
+    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "mushkil sawal" });
+    expect(s.phase).toBe("QUESTION_SPEAK");
+    expect(s.context.usingHarderQuestion).toBe(true);
+    expect(s.context.caption).toContain("12");
+  });
+});

@@ -73,6 +73,97 @@ body {
   }
 }
 
+/* Visual stage animations — animate ONLY transform and opacity */
+@keyframes bks-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bks-fade-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bks-lit-pulse {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes bks-part-highlight {
+  0%, 100% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.32);
+  }
+}
+
+@keyframes bks-cut-grow {
+  0% {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bks-bar-lift {
+  0% {
+    opacity: 0.5;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-7px);
+  }
+}
+
+.bks-pop-in {
+  animation: bks-pop-in 0.35s ease-out both;
+}
+
+.bks-fade-in {
+  animation: bks-fade-in 0.4s ease-out both;
+}
+
+.bks-lit-pulse {
+  animation: bks-lit-pulse 1.8s ease-in-out infinite;
+}
+
+.bks-part-highlight {
+  animation: bks-part-highlight 1.1s ease-in-out 2;
+}
+
+.bks-cut-grow {
+  animation: bks-cut-grow 0.4s ease-out both;
+}
+
+.bks-bar-lift {
+  animation: bks-bar-lift 0.45s ease-out both;
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,

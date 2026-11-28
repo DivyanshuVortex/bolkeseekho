@@ -67,7 +67,7 @@ function getVoice(): SpeechSynthesisVoice | undefined {
 // ---------------------------------------------------------------------------
 
 /** Speak a single utterance chunk. Returns a promise that resolves on end/cancel. */
-function speakChunk(text: string): Promise<void> {
+function speakChunk(text: string, rate: number): Promise<void> {
   return new Promise((resolve, reject) => {
     if (_cancelled) {
       resolve();
@@ -75,14 +75,12 @@ function speakChunk(text: string): Promise<void> {
     }
 
     const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = TTS_RATE;
+    utter.rate = rate;
     utter.pitch = TTS_PITCH;
     utter.lang = _lang === "en" ? "en-IN" : "hi-IN";
 
     const voice = getVoice();
     if (voice) utter.voice = voice;
-
-    let watchdog: ReturnType<typeof setTimeout>;
 
     const cleanup = () => clearTimeout(watchdog);
 
@@ -104,7 +102,7 @@ function speakChunk(text: string): Promise<void> {
     // Watchdog: if no end event within estimated duration + buffer, cancel and continue.
     // This guards against Chrome's silent stall bug on Android.
     const estimated = estimateDuration(text);
-    watchdog = setTimeout(() => {
+    const watchdog = setTimeout(() => {
       speechSynthesis.cancel();
       resolve();
     }, estimated + TTS_WATCHDOG_EXTRA_MS);
@@ -120,6 +118,8 @@ function speakChunk(text: string): Promise<void> {
 export interface SpeakOptions {
   /** If true, speak even if _userGestureReceived is false (attempt, then fall back). */
   force?: boolean;
+  /** Override speech rate (e.g., 0.72 for slower mode). */
+  rate?: number;
 }
 
 /**
@@ -130,11 +130,12 @@ export interface SpeakOptions {
  */
 export async function speak(
   text: string,
-  _opts: SpeakOptions = {}
+  opts: SpeakOptions = {}
 ): Promise<void> {
   _cancelled = false;
+  const rate = opts.rate ?? TTS_RATE;
 
-  if (_ttsMode === "captions-only" || !_userGestureReceived) {
+  if (_ttsMode === "captions-only" || (!_userGestureReceived && !opts.force)) {
     // Captions-only: wait proportional to text length so the UI advances naturally.
     const ms = Math.max(CAPTIONS_MIN_MS, text.length * CAPTIONS_MS_PER_CHAR);
     await new Promise<void>((r) => setTimeout(r, ms));
@@ -144,7 +145,7 @@ export async function speak(
   const chunks = splitSentences(text);
   for (const chunk of chunks) {
     if (_cancelled) break;
-    await speakChunk(chunk);
+    await speakChunk(chunk, rate);
   }
 }
 
@@ -196,3 +197,4 @@ export async function tryAutoplay(text: string): Promise<boolean> {
     speechSynthesis.speak(utter);
   });
 }
+

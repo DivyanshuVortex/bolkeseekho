@@ -1,0 +1,1758 @@
+// machine/reducer.ts — pure voice state machine (spec §7)
+// Zero side effects: returns new state + declarative Effect[] descriptions.
+
+import {
+  ANSWER_SILENCE_MS,
+  COMMAND_WINDOW_MS,
+  LOW_CONFIDENCE,
+  MAX_CONFIRM_NOS,
+  MAX_LISTEN_FAILS,
+  MAX_RETEACH,
+  NO_SPEECH_MS,
+  STRONG_MATCH,
+  TTS_RATE,
+} from "@/lib/constants";
+import { fmt, getPack, rotate, sayLine, showLine } from "@/lib/i18n";
+import { getLessonByTopicId, getTopicById, TOPICS } from "@/lib/lessons";
+import { evaluate } from "@/lib/answers/evaluate";
+import { detectMix } from "@/lib/nlu/detectMix";
+import {
+  detectCommand,
+  detectPostCorrectChoice,
+  detectYesNo,
+  extractTopicLabel,
+  isStruggling,
+} from "@/lib/nlu/intents";
+import { checkSafety } from "@/lib/nlu/safety";
+import {
+  isStrongTopicMatch,
+  matchTopicAcrossAlternatives,
+} from "@/lib/nlu/topics";
+import type {
+  Capabilities,
+  CommandKind,
+  Lang,
+  Lesson,
+  Line,
+  Question,
+  TopicMeta,
+  UnderstandResponse,
+  JudgeResponse,
+} from "@/lib/types";
+import type { Effect } from "@/lib/machine/effects";
+
+// ---------------------------------------------------------------------------
+// Phases & Context
+// ---------------------------------------------------------------------------
+
+export type MachinePhase =
+  | "BOOT"
+  | "UNSUPPORTED"
+  | "LANG_SELECT"
+  | "READY"
+  | "GREETING"
+  | "LISTEN_TOPIC"
+  | "RETRY_LISTEN_SPEAK"
+  | "STEER"
+  | "CONFIRM_SPEAK"
+  | "LISTEN_CONFIRM"
+  | "CONFIRM_NO_SPEAK"
+  | "CONFIRM_CLARIFY_SPEAK"
+  | "TOPIC_GRID"
+  | "BUILD"
+  | "LESSON_STEP"
+  | "COMMAND_WINDOW"
+  | "PAUSED"
+  | "QUESTION_SPEAK"
+  | "LISTEN_ANSWER"
+  | "HINT_OFFER"
+  | "LISTEN_HINT"
+  | "HINT_SPEAK"
+  | "RETEACH_INTRO"
+  | "RETEACH_SAY"
+  | "RETEACH_REASK"
+  | "FEEDBACK_CORRECT"
+  | "LISTEN_CHOICE"
+  | "GRACEFUL_EXIT"
+  | "NO_MIC_HELP"
+  | "ERROR_RECOVERABLE";
+
+export interface MachineContext {
+  lang: Lang;
+  activeLang: Lang;
+  capabilities: Capabilities;
+  aiEnabled: boolean;
+  forceOffline: boolean;
+  candidateTopic?: {
+    topicId?: string;
+    label: string;
+    struggling: boolean;
+  };
+  topic?: TopicMeta;
+  lesson?: Lesson;
+  stepIndex: number;
+  listenFails: number;
+  confirmNos: number;
+  confirmUnclearCount: number;
+  reteachCount: number;
+  reteachLineIndex: number;
+  hintUsed: boolean;
+  usingHarderQuestion: boolean;
+  slowerMode: boolean;
+  interruptMode: "full-duplex" | "command-window";
+  bargeInErrors: number;
+  flippedLocale: boolean;
+  lastTranscript: string;
+  interimTranscript: string;
+  caption: string;
+  showAiKeyNote: boolean;
+  choiceButtonsProminent: boolean;
+  steerKind: "off-topic" | "self-harm";
+  praiseCounter: number;
+  retryCounter: number;
+  lastMisconception?: string;
+  lastError?: string;
+}
+
+export interface MachineState {
+  phase: MachinePhase;
+  context: MachineContext;
+  effects: Effect[];
+  seq: number;
+}
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+export interface AlternativeInput {
+  transcript: string;
+  confidence: number;
+}
+
+export type MachineEvent =
+  | {
+      type: "BOOT_COMPLETE";
+      capabilities: Capabilities;
+      savedLang: Lang | null;
+      aiEnabled: boolean;
+    }
+  | { type: "SELECT_LANG"; lang: Lang }
+  | { type: "AUTOPLAY_OK" }
+  | { type: "AUTOPLAY_BLOCKED" }
+  | { type: "MIC_TAP" }
+  | { type: "HOME" }
+  | { type: "INTERIM"; text: string }
+  | {
+      type: "TRANSCRIPT";
+      transcript: string;
+      alternatives?: AlternativeInput[];
+      confidence?: number;
+    }
+  | { type: "TEXT_SUBMIT"; text: string }
+  | { type: "SILENCE" }
+  | { type: "TIMER_EXPIRED" }
+  | { type: "SPEECH_END" }
+  | { type: "SELECT_TOPIC"; topicId: string }
+  | { type: "COMMAND"; command: CommandKind }
+  | { type: "RESUME" }
+  | { type: "CHOICE_HARDER" }
+  | { type: "CHOICE_NEW_TOPIC" }
+  | { type: "GO_SLOWER" }
+  | { type: "RETRY_MIC" }
+  | { type: "NO_MIC"; error?: string }
+  | { type: "NETWORK_ERROR"; error?: string }
+  | { type: "UNDERSTAND_OK"; result: UnderstandResponse }
+  | { type: "UNDERSTAND_FAIL" }
+  | { type: "LESSON_OK"; lesson: Lesson }
+  | { type: "LESSON_FAIL" }
+  | { type: "JUDGE_OK"; result: JudgeResponse }
+  | { type: "JUDGE_FAIL" }
+  | { type: "BARGE_IN_ERROR" }
+  | { type: "DEBUG_TOGGLE_INTERRUPT" }
+  | { type: "DEBUG_TOGGLE_OFFLINE" };
+
+// ---------------------------------------------------------------------------
+// Initial State
+// ---------------------------------------------------------------------------
+
+const DEFAULT_CAPABILITIES: Capabilities = {
+  hasSTT: true,
+  hasTTS: true,
+  isSecure: true,
+  ttsMode: "voice",
+  sttLocale: "hi-IN",
+};
+
+export function createInitialState(): MachineState {
+  return {
+    phase: "BOOT",
+    context: {
+      lang: "hi",
+      activeLang: "hi",
+      capabilities: DEFAULT_CAPABILITIES,
+      aiEnabled: false,
+      forceOffline: false,
+      stepIndex: 0,
+      listenFails: 0,
+      confirmNos: 0,
+      confirmUnclearCount: 0,
+      reteachCount: 0,
+      reteachLineIndex: 0,
+      hintUsed: false,
+      usingHarderQuestion: false,
+      slowerMode: false,
+      interruptMode: "full-duplex",
+      bargeInErrors: 0,
+      flippedLocale: false,
+      lastTranscript: "",
+      interimTranscript: "",
+      caption: "",
+      showAiKeyNote: false,
+      choiceButtonsProminent: false,
+      steerKind: "off-topic",
+      praiseCounter: 0,
+      retryCounter: 0,
+    },
+    effects: [],
+    seq: 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function next(
+  state: MachineState,
+  phase: MachinePhase,
+  patch: Partial<MachineContext>,
+  effects: Effect[]
+): MachineState {
+  return {
+    phase,
+    context: { ...state.context, ...patch },
+    effects,
+    seq: state.seq + 1,
+  };
+}
+
+function speakEffect(
+  line: Line,
+  lang: Lang,
+  slowerMode = false,
+  allowBargeIn = false
+): Effect {
+  return {
+    type: "SPEAK",
+    text: showLine(line, lang),
+    speechText: sayLine(line, lang),
+    lang,
+    rate: slowerMode ? 0.72 : TTS_RATE,
+    allowBargeIn,
+  };
+}
+
+function speakTextEffect(
+  text: string,
+  speechText: string,
+  lang: Lang,
+  slowerMode = false,
+  allowBargeIn = false
+): Effect {
+  return {
+    type: "SPEAK",
+    text,
+    speechText,
+    lang,
+    rate: slowerMode ? 0.72 : TTS_RATE,
+    allowBargeIn,
+  };
+}
+
+function activeAi(ctx: MachineContext): boolean {
+  return ctx.aiEnabled && !ctx.forceOffline;
+}
+
+function currentQuestion(ctx: MachineContext): Question | undefined {
+  if (!ctx.lesson) return undefined;
+  if (ctx.usingHarderQuestion && ctx.lesson.question.harder) {
+    return ctx.lesson.question.harder;
+  }
+  return ctx.lesson.question;
+}
+
+function isSpeakingPhase(phase: MachinePhase): boolean {
+  return (
+    phase === "GREETING" ||
+    phase === "RETRY_LISTEN_SPEAK" ||
+    phase === "STEER" ||
+    phase === "CONFIRM_SPEAK" ||
+    phase === "CONFIRM_NO_SPEAK" ||
+    phase === "CONFIRM_CLARIFY_SPEAK" ||
+    phase === "LESSON_STEP" ||
+    phase === "QUESTION_SPEAK" ||
+    phase === "HINT_OFFER" ||
+    phase === "HINT_SPEAK" ||
+    phase === "RETEACH_INTRO" ||
+    phase === "RETEACH_SAY" ||
+    phase === "RETEACH_REASK" ||
+    phase === "FEEDBACK_CORRECT" ||
+    phase === "GRACEFUL_EXIT"
+  );
+}
+
+/** Heard decision (spec §7). */
+function wasHeard(
+  transcript: string,
+  confidence: number,
+  bestTopicScore: number
+): boolean {
+  if (!transcript.trim()) return false;
+  if (bestTopicScore >= STRONG_MATCH) return true;
+  if (confidence > 0 && confidence < LOW_CONFIDENCE && bestTopicScore < 0.75) {
+    return false;
+  }
+  return true;
+}
+
+function topicDisplayLabel(topicId: string | undefined, fallbackLabel: string, lang: Lang): string {
+  if (topicId) {
+    const meta = getTopicById(topicId);
+    if (meta) return showLine(meta.title, lang);
+  }
+  return fallbackLabel;
+}
+
+function topicSpeechLabel(topicId: string | undefined, fallbackLabel: string, lang: Lang): string {
+  if (topicId) {
+    const meta = getTopicById(topicId);
+    if (meta) return sayLine(meta.title, lang);
+  }
+  return fallbackLabel;
+}
+
+// ---------------------------------------------------------------------------
+// State transition helpers
+// ---------------------------------------------------------------------------
+
+function enterGreeting(state: MachineState, langOverride?: Lang): MachineState {
+  const lang = langOverride ?? state.context.activeLang;
+  const pack = getPack(lang);
+  return next(
+    state,
+    "GREETING",
+    {
+      activeLang: lang,
+      caption: showLine(pack.greeting, lang),
+      listenFails: 0,
+      confirmNos: 0,
+      confirmUnclearCount: 0,
+      showAiKeyNote: false,
+    },
+    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerMode)]
+  );
+}
+
+function enterListenTopic(state: MachineState): MachineState {
+  return next(
+    state,
+    "LISTEN_TOPIC",
+    { interimTranscript: "" },
+    [
+      {
+        type: "LISTEN",
+        lang: state.context.activeLang,
+        timeoutMs: NO_SPEECH_MS,
+        flippedLocale: state.context.flippedLocale,
+        mode: "turn",
+      },
+    ]
+  );
+}
+
+function enterTopicGrid(state: MachineState, showAiKeyNote = false): MachineState {
+  const lang = state.context.activeLang;
+  const pack = getPack(lang);
+  const line = showAiKeyNote ? pack.aiNotSetNote : pack.pictureFallback;
+  return next(
+    state,
+    "TOPIC_GRID",
+    {
+      caption: showLine(line, lang),
+      showAiKeyNote,
+      interimTranscript: "",
+    },
+    [
+      { type: "CANCEL_ALL" },
+      speakEffect(line, lang, state.context.slowerMode),
+    ]
+  );
+}
+
+function enterConfirmSpeak(
+  state: MachineState,
+  topicId: string | undefined,
+  rawLabel: string,
+  struggling: boolean
+): MachineState {
+  const lang = state.context.activeLang;
+  const pack = getPack(lang);
+  const tmpl = struggling ? pack.confirmStruggling : pack.confirmCurious;
+  const dispTopic = topicDisplayLabel(topicId, rawLabel, lang);
+  const spTopic = topicSpeechLabel(topicId, rawLabel, lang);
+  const text = fmt(showLine(tmpl, lang), { topic: dispTopic });
+  const speechText = fmt(sayLine(tmpl, lang), { topic: spTopic });
+
+  return next(
+    state,
+    "CONFIRM_SPEAK",
+    {
+      candidateTopic: { topicId, label: rawLabel, struggling },
+      caption: text,
+      confirmUnclearCount: 0,
+    },
+    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerMode)]
+  );
+}
+
+function enterBuild(
+  state: MachineState,
+  topicId: string | undefined,
+  label: string
+): MachineState {
+  const lang = state.context.activeLang;
+  const topicMeta = topicId ? getTopicById(topicId) : undefined;
+  const libLesson = topicId ? getLessonByTopicId(topicId) : undefined;
+
+  // Library lesson is instant (spec §7)
+  if (libLesson) {
+    return startLesson(
+      next(state, "BUILD", { topic: topicMeta }, []),
+      libLesson
+    );
+  }
+
+  // AI mode: speak filler and fetch lesson
+  if (activeAi(state.context)) {
+    const pack = getPack(lang);
+    return next(
+      state,
+      "BUILD",
+      {
+        topic: topicMeta,
+        caption: showLine(pack.buildingLesson, lang),
+      },
+      [
+        { type: "CANCEL_ALL" },
+        speakEffect(pack.buildingLesson, lang, state.context.slowerMode),
+        { type: "FETCH_LESSON", topicId, topicLabel: label, lang },
+      ]
+    );
+  }
+
+  // Offline mode and topic has no built-in lesson yet -> TopicGrid with AI-off note
+  return enterTopicGrid(state, true);
+}
+
+function startLesson(state: MachineState, lesson: Lesson): MachineState {
+  const step0 = lesson.steps[0];
+  if (!step0) {
+    return enterTopicGrid(state, false);
+  }
+  const lang = state.context.activeLang;
+  return next(
+    state,
+    "LESSON_STEP",
+    {
+      lesson,
+      stepIndex: 0,
+      reteachCount: 0,
+      reteachLineIndex: 0,
+      hintUsed: false,
+      usingHarderQuestion: false,
+      caption: showLine(step0.say, lang),
+      interimTranscript: "",
+      showAiKeyNote: false,
+    },
+    [
+      { type: "CANCEL_ALL" },
+      speakEffect(
+        step0.say,
+        lang,
+        state.context.slowerMode,
+        state.context.interruptMode === "full-duplex"
+      ),
+    ]
+  );
+}
+
+function enterLessonStep(state: MachineState, idx: number): MachineState {
+  const lesson = state.context.lesson;
+  if (!lesson) return enterTopicGrid(state);
+
+  if (idx >= lesson.steps.length) {
+    return enterQuestionSpeak(state);
+  }
+  const safeIdx = Math.max(0, idx);
+  const step = lesson.steps[safeIdx]!;
+  const lang = state.context.activeLang;
+
+  return next(
+    state,
+    "LESSON_STEP",
+    {
+      stepIndex: safeIdx,
+      caption: showLine(step.say, lang),
+      interimTranscript: "",
+    },
+    [
+      { type: "CANCEL_ALL" },
+      speakEffect(
+        step.say,
+        lang,
+        state.context.slowerMode,
+        state.context.interruptMode === "full-duplex"
+      ),
+    ]
+  );
+}
+
+function enterQuestionSpeak(state: MachineState): MachineState {
+  const q = currentQuestion(state.context);
+  if (!q) return enterTopicGrid(state);
+
+  const lang = state.context.activeLang;
+  return next(
+    state,
+    "QUESTION_SPEAK",
+    {
+      caption: showLine(q.ask, lang),
+      interimTranscript: "",
+    },
+    [{ type: "CANCEL_ALL" }, speakEffect(q.ask, lang, state.context.slowerMode)]
+  );
+}
+
+function enterListenAnswer(state: MachineState): MachineState {
+  return next(
+    state,
+    "LISTEN_ANSWER",
+    { interimTranscript: "" },
+    [
+      {
+        type: "LISTEN",
+        lang: state.context.activeLang,
+        timeoutMs: ANSWER_SILENCE_MS,
+        flippedLocale: state.context.flippedLocale,
+        mode: "turn",
+      },
+    ]
+  );
+}
+
+function enterReteach(state: MachineState): MachineState {
+  const lesson = state.context.lesson;
+  const idx = state.context.reteachCount;
+  if (!lesson || idx >= MAX_RETEACH || !lesson.reteach[idx]) {
+    return enterGracefulExit(state);
+  }
+
+  const lang = state.context.activeLang;
+  const pack = getPack(lang);
+  // First reteach always uses the signature line from spec §2; rotate on later tries
+  const line =
+    idx === 0 ? pack.wrongReteach : rotate(pack.retry, state.context.retryCounter);
+
+  return next(
+    state,
+    "RETEACH_INTRO",
+    {
+      reteachLineIndex: 0,
+      retryCounter: state.context.retryCounter + 1,
+      caption: showLine(line, lang),
+    },
+    [{ type: "CANCEL_ALL" }, speakEffect(line, lang, state.context.slowerMode)]
+  );
+}
+
+function enterGracefulExit(state: MachineState): MachineState {
+  const lang = state.context.activeLang;
+  const pack = getPack(lang);
+  return next(
+    state,
+    "GRACEFUL_EXIT",
+    {
+      caption: showLine(pack.gracefulExit, lang),
+      interimTranscript: "",
+    },
+    [{ type: "CANCEL_ALL" }, speakEffect(pack.gracefulExit, lang, state.context.slowerMode)]
+  );
+}
+
+function enterFeedbackCorrect(state: MachineState, customFeedback?: string): MachineState {
+  const lang = state.context.activeLang;
+  const pack = getPack(lang);
+  const praiseLine = rotate(pack.correct, state.context.praiseCounter);
+  const praiseText = customFeedback ?? showLine(praiseLine, lang);
+  const praiseSpeech = customFeedback ?? sayLine(praiseLine, lang);
+  const offerText = showLine(pack.offerAfterCorrect, lang);
+  const offerSpeech = sayLine(pack.offerAfterCorrect, lang);
+
+  return next(
+    state,
+    "FEEDBACK_CORRECT",
+    {
+      praiseCounter: state.context.praiseCounter + 1,
+      caption: `${praiseText} ${offerText}`,
+      choiceButtonsProminent: false,
+    },
+    [
+      { type: "CANCEL_ALL" },
+      speakTextEffect(
+        `${praiseText} ${offerText}`,
+        `${praiseSpeech} ${offerSpeech}`,
+        lang,
+        state.context.slowerMode
+      ),
+    ]
+  );
+}
+
+function evaluateAnswer(state: MachineState, utterance: string): MachineState {
+  const q = currentQuestion(state.context);
+  if (!q || !state.context.lesson) return enterTopicGrid(state);
+
+  const res = evaluate(utterance, q.expected, q.wrong);
+  if (res.verdict === "correct") {
+    return enterFeedbackCorrect(state);
+  }
+  if (res.verdict === "wrong") {
+    return enterReteach(
+      next(state, state.phase, { lastMisconception: res.misconception }, [])
+    );
+  }
+
+  // Unknown locally: in AI mode, ask /api/judge; offline, gently re-teach
+  if (activeAi(state.context)) {
+    return next(
+      state,
+      state.phase,
+      {},
+      [
+        {
+          type: "FETCH_JUDGE",
+          lessonId: state.context.lesson.id,
+          question: q,
+          utterance,
+          lang: state.context.activeLang,
+        },
+      ]
+    );
+  }
+
+  return enterReteach(
+    next(state, state.phase, { lastMisconception: "unknown" }, [])
+  );
+}
+
+function handleTopicUtterance(
+  state: MachineState,
+  transcript: string,
+  alternatives: AlternativeInput[],
+  confidence: number
+): MachineState {
+  const lang = detectMix(transcript, state.context.activeLang);
+  const pack = getPack(lang);
+
+  const alts =
+    alternatives.length > 0
+      ? alternatives
+      : [{ transcript, confidence }];
+  const { match } = matchTopicAcrossAlternatives(alts);
+  const bestScore = match?.score ?? 0;
+
+  // 1. Heard check
+  if (!wasHeard(transcript, confidence, bestScore)) {
+    const fails = state.context.listenFails + 1;
+    const flipped = !state.context.flippedLocale;
+    if (fails >= MAX_LISTEN_FAILS) {
+      return enterTopicGrid(
+        next(state, state.phase, { activeLang: lang, listenFails: fails, flippedLocale: flipped }, []),
+        false
+      );
+    }
+    return next(
+      state,
+      "RETRY_LISTEN_SPEAK",
+      {
+        activeLang: lang,
+        listenFails: fails,
+        flippedLocale: flipped,
+        lastTranscript: transcript,
+        caption: showLine(pack.notHeard, lang),
+      },
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerMode)]
+    );
+  }
+
+  // 2. Safety & off-topic check first (never counts as a failure)
+  const safety = checkSafety(transcript);
+  if (!safety.safe || !safety.onTopic) {
+    const steerLine = safety.selfHarm ? pack.selfHarmHelp : pack.offTopicSteer;
+    return next(
+      state,
+      "STEER",
+      {
+        activeLang: lang,
+        lastTranscript: safety.safe ? transcript : "",
+        steerKind: safety.selfHarm ? "self-harm" : "off-topic",
+        caption: showLine(steerLine, lang),
+      },
+      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerMode)]
+    );
+  }
+
+  // 3. Topic match
+  const updatedState = next(
+    state,
+    state.phase,
+    { activeLang: lang, lastTranscript: transcript },
+    []
+  );
+
+  if (isStrongTopicMatch(match)) {
+    const label = topicDisplayLabel(match.topicId, match.matchedAlias, lang);
+    return enterConfirmSpeak(
+      updatedState,
+      match.topicId,
+      label,
+      isStruggling(transcript)
+    );
+  }
+
+  // 4. Heard, no library topic match
+  if (activeAi(updatedState.context)) {
+    return next(
+      updatedState,
+      "LISTEN_TOPIC",
+      {},
+      [{ type: "FETCH_UNDERSTAND", utterance: transcript, lang }]
+    );
+  }
+
+  // Offline: count failure and go to TopicGrid with AI-not-set note at MAX_LISTEN_FAILS
+  const fails = updatedState.context.listenFails + 1;
+  if (fails >= MAX_LISTEN_FAILS) {
+    return enterTopicGrid(
+      next(updatedState, updatedState.phase, { listenFails: fails }, []),
+      !updatedState.context.aiEnabled
+    );
+  }
+
+  const label = extractTopicLabel(transcript);
+  if (!label) {
+    return next(
+      updatedState,
+      "RETRY_LISTEN_SPEAK",
+      {
+        listenFails: fails,
+        flippedLocale: !updatedState.context.flippedLocale,
+        caption: showLine(pack.notHeard, lang),
+      },
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, updatedState.context.slowerMode)]
+    );
+  }
+
+  // No AI key & unknown topic: show TopicGrid right away with helpful note
+  return enterTopicGrid(updatedState, true);
+}
+
+// ---------------------------------------------------------------------------
+// Main pure reducer
+// ---------------------------------------------------------------------------
+
+export function voiceReducer(
+  state: MachineState,
+  event: MachineEvent
+): MachineState {
+  const { phase, context: ctx } = state;
+
+  // --- Global events ---
+
+  if (event.type === "INTERIM") {
+    return {
+      ...state,
+      context: { ...ctx, interimTranscript: event.text },
+    };
+  }
+
+  if (event.type === "HOME") {
+    const pack = getPack(ctx.lang);
+    return next(
+      state,
+      "READY",
+      {
+        activeLang: ctx.lang,
+        candidateTopic: undefined,
+        topic: undefined,
+        lesson: undefined,
+        stepIndex: 0,
+        listenFails: 0,
+        confirmNos: 0,
+        confirmUnclearCount: 0,
+        reteachCount: 0,
+        reteachLineIndex: 0,
+        hintUsed: false,
+        usingHarderQuestion: false,
+        slowerMode: false,
+        lastTranscript: "",
+        interimTranscript: "",
+        showAiKeyNote: false,
+        choiceButtonsProminent: false,
+        caption: showLine(pack.greeting, ctx.lang),
+      },
+      [{ type: "CANCEL_ALL" }]
+    );
+  }
+
+  if (event.type === "SELECT_LANG") {
+    if (phase === "LANG_SELECT") {
+      const s = next(
+        state,
+        phase,
+        { lang: event.lang, activeLang: event.lang },
+        [{ type: "SAVE_LANG", lang: event.lang }]
+      );
+      return enterGreeting(s, event.lang);
+    }
+    const pack = getPack(event.lang);
+    return next(
+      state,
+      phase,
+      {
+        lang: event.lang,
+        activeLang: event.lang,
+        caption:
+          phase === "READY"
+            ? showLine(pack.greeting, event.lang)
+            : ctx.caption,
+      },
+      [{ type: "SAVE_LANG", lang: event.lang }]
+    );
+  }
+
+  if (event.type === "NO_MIC") {
+    const pack = getPack(ctx.activeLang);
+    return next(
+      state,
+      "NO_MIC_HELP",
+      {
+        lastError: event.error,
+        caption: showLine(pack.micPermissionDenied, ctx.activeLang),
+        interimTranscript: "",
+      },
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.micPermissionDenied, ctx.activeLang)]
+    );
+  }
+
+  if (event.type === "NETWORK_ERROR") {
+    const pack = getPack(ctx.activeLang);
+    return next(
+      state,
+      "ERROR_RECOVERABLE",
+      {
+        lastError: event.error ?? "network",
+        caption: showLine(pack.checkInternet, ctx.activeLang),
+        interimTranscript: "",
+      },
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.checkInternet, ctx.activeLang)]
+    );
+  }
+
+  if (event.type === "BARGE_IN_ERROR") {
+    const errors = ctx.bargeInErrors + 1;
+    const mode = errors >= 2 ? "command-window" : ctx.interruptMode;
+    return {
+      ...state,
+      context: { ...ctx, bargeInErrors: errors, interruptMode: mode },
+    };
+  }
+
+  if (event.type === "DEBUG_TOGGLE_INTERRUPT") {
+    return {
+      ...state,
+      context: {
+        ...ctx,
+        interruptMode:
+          ctx.interruptMode === "full-duplex" ? "command-window" : "full-duplex",
+      },
+    };
+  }
+
+  if (event.type === "DEBUG_TOGGLE_OFFLINE") {
+    return {
+      ...state,
+      context: { ...ctx, forceOffline: !ctx.forceOffline },
+    };
+  }
+
+  // Global COMMAND handling in active lesson / speech phases
+  if (event.type === "COMMAND") {
+    if (event.command === "stop") {
+      if (
+        phase === "LESSON_STEP" ||
+        phase === "COMMAND_WINDOW" ||
+        phase === "QUESTION_SPEAK" ||
+        phase === "RETEACH_INTRO" ||
+        phase === "RETEACH_SAY" ||
+        phase === "RETEACH_REASK"
+      ) {
+        return next(
+          state,
+          "PAUSED",
+          { interimTranscript: "" },
+          [
+            { type: "CANCEL_ALL" },
+            {
+              type: "LISTEN",
+              lang: ctx.activeLang,
+              timeoutMs: ANSWER_SILENCE_MS,
+              flippedLocale: ctx.flippedLocale,
+              mode: "command",
+            },
+          ]
+        );
+      }
+    }
+
+    if (event.command === "next") {
+      if (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED") {
+        return enterLessonStep(state, ctx.stepIndex + 1);
+      }
+    }
+
+    if (event.command === "repeat") {
+      if (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED") {
+        return enterLessonStep(state, ctx.stepIndex);
+      }
+      if (phase === "QUESTION_SPEAK" || phase === "LISTEN_ANSWER") {
+        return enterQuestionSpeak(state);
+      }
+      if (
+        phase === "RETEACH_INTRO" ||
+        phase === "RETEACH_SAY" ||
+        phase === "RETEACH_REASK"
+      ) {
+        return enterReteach(state);
+      }
+    }
+
+    if (event.command === "slower") {
+      const s = next(state, phase, { slowerMode: true }, []);
+      if (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED") {
+        return enterLessonStep(s, ctx.stepIndex);
+      }
+      if (phase === "QUESTION_SPEAK" || phase === "LISTEN_ANSWER") {
+        return enterQuestionSpeak(s);
+      }
+      return s;
+    }
+  }
+
+  // Global MIC_TAP during speaking phases -> barge-in / interrupt
+  if (event.type === "MIC_TAP") {
+    if (phase === "READY") {
+      return enterGreeting(state);
+    }
+    if (phase === "PAUSED") {
+      return enterLessonStep(state, ctx.stepIndex);
+    }
+    if (phase === "LESSON_STEP") {
+      return next(
+        state,
+        "COMMAND_WINDOW",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: COMMAND_WINDOW_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "command",
+          },
+        ]
+      );
+    }
+    if (
+      phase === "QUESTION_SPEAK" ||
+      phase === "HINT_SPEAK" ||
+      phase === "RETEACH_INTRO" ||
+      phase === "RETEACH_SAY" ||
+      phase === "RETEACH_REASK"
+    ) {
+      return next(
+        state,
+        "LISTEN_ANSWER",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: ANSWER_SILENCE_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]
+      );
+    }
+    if (phase === "CONFIRM_SPEAK" || phase === "CONFIRM_CLARIFY_SPEAK") {
+      return next(
+        state,
+        "LISTEN_CONFIRM",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: NO_SPEECH_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]
+      );
+    }
+    if (phase === "FEEDBACK_CORRECT") {
+      return next(
+        state,
+        "LISTEN_CHOICE",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: NO_SPEECH_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]
+      );
+    }
+    if (isSpeakingPhase(phase)) {
+      return next(
+        state,
+        "LISTEN_TOPIC",
+        { interimTranscript: "" },
+        [
+          { type: "CANCEL_ALL" },
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: NO_SPEECH_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]
+      );
+    }
+    // In a LISTEN_* or TOPIC_GRID state, re-arm the mic
+    if (
+      phase === "LISTEN_TOPIC" ||
+      phase === "TOPIC_GRID" ||
+      phase === "LISTEN_CONFIRM" ||
+      phase === "LISTEN_ANSWER" ||
+      phase === "LISTEN_HINT" ||
+      phase === "LISTEN_CHOICE"
+    ) {
+      return next(state, phase, { interimTranscript: "" }, [
+        { type: "CANCEL_ALL" },
+        {
+          type: "LISTEN",
+          lang: ctx.activeLang,
+          timeoutMs: phase === "LISTEN_ANSWER" ? ANSWER_SILENCE_MS : NO_SPEECH_MS,
+          flippedLocale: ctx.flippedLocale,
+          mode: "turn",
+        },
+      ]);
+    }
+  }
+
+  // Normalize TEXT_SUBMIT into TRANSCRIPT so text fallback behaves identically
+  const normalizedEvent: MachineEvent =
+    event.type === "TEXT_SUBMIT"
+      ? {
+          type: "TRANSCRIPT",
+          transcript: event.text,
+          alternatives: [{ transcript: event.text, confidence: 1 }],
+          confidence: 1,
+        }
+      : event;
+
+  // --- Phase-specific transitions ---
+
+  switch (phase) {
+    case "BOOT": {
+      if (normalizedEvent.type !== "BOOT_COMPLETE") return state;
+      const { capabilities, savedLang, aiEnabled } = normalizedEvent;
+      const lang: Lang = savedLang ?? "hi";
+      const pack = getPack(lang);
+
+      if (!capabilities.hasSTT) {
+        return next(
+          state,
+          "UNSUPPORTED",
+          {
+            capabilities,
+            aiEnabled,
+            lang,
+            activeLang: lang,
+            caption: showLine(pack.unsupportedBrowser, lang),
+          },
+          [speakEffect(pack.unsupportedBrowser, lang)]
+        );
+      }
+
+      if (!savedLang) {
+        return next(
+          state,
+          "LANG_SELECT",
+          { capabilities, aiEnabled },
+          []
+        );
+      }
+
+      const greetingText = showLine(pack.greeting, lang);
+      return next(
+        state,
+        "READY",
+        {
+          capabilities,
+          aiEnabled,
+          lang,
+          activeLang: lang,
+          caption: greetingText,
+        },
+        [
+          {
+            type: "TRY_AUTOPLAY",
+            text: sayLine(pack.greeting, lang),
+            lang,
+          },
+        ]
+      );
+    }
+
+    case "UNSUPPORTED": {
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          normalizedEvent.confidence ?? 1
+        );
+      }
+      return state;
+    }
+
+    case "LANG_SELECT":
+      return state;
+
+    case "READY": {
+      if (normalizedEvent.type === "AUTOPLAY_OK") {
+        return enterGreeting(state);
+      }
+      if (normalizedEvent.type === "AUTOPLAY_BLOCKED") {
+        // Stay in READY with greeting shown as caption; first tap triggers GREETING
+        return state;
+      }
+      return state;
+    }
+
+    case "GREETING":
+    case "RETRY_LISTEN_SPEAK":
+    case "STEER":
+    case "CONFIRM_NO_SPEAK": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return enterListenTopic(state);
+      }
+      return state;
+    }
+
+    case "LISTEN_TOPIC": {
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          normalizedEvent.confidence ?? 0
+        );
+      }
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        const fails = ctx.listenFails + 1;
+        const flipped = !ctx.flippedLocale;
+        if (fails >= MAX_LISTEN_FAILS) {
+          return enterTopicGrid(
+            next(state, phase, { listenFails: fails, flippedLocale: flipped }, [])
+          );
+        }
+        const pack = getPack(ctx.activeLang);
+        return next(
+          state,
+          "RETRY_LISTEN_SPEAK",
+          {
+            listenFails: fails,
+            flippedLocale: flipped,
+            caption: showLine(pack.notHeard, ctx.activeLang),
+          },
+          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerMode)]
+        );
+      }
+      if (normalizedEvent.type === "UNDERSTAND_OK") {
+        const res = normalizedEvent.result;
+        const pack = getPack(ctx.activeLang);
+        if (!res.safe || !res.onTopic) {
+          return next(
+            state,
+            "STEER",
+            {
+              steerKind: "off-topic",
+              caption: showLine(pack.offTopicSteer, ctx.activeLang),
+            },
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.offTopicSteer, ctx.activeLang)]
+          );
+        }
+        return enterConfirmSpeak(
+          state,
+          res.knownTopicId,
+          res.topicLabel,
+          res.struggling
+        );
+      }
+      if (normalizedEvent.type === "UNDERSTAND_FAIL") {
+        const fails = ctx.listenFails + 1;
+        if (fails >= MAX_LISTEN_FAILS) {
+          return enterTopicGrid(next(state, phase, { listenFails: fails }, []));
+        }
+        const pack = getPack(ctx.activeLang);
+        return next(
+          state,
+          "RETRY_LISTEN_SPEAK",
+          {
+            listenFails: fails,
+            flippedLocale: !ctx.flippedLocale,
+            caption: showLine(pack.notHeard, ctx.activeLang),
+          },
+          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang)]
+        );
+      }
+      return state;
+    }
+
+    case "CONFIRM_SPEAK":
+    case "CONFIRM_CLARIFY_SPEAK": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return next(state, "LISTEN_CONFIRM", { interimTranscript: "" }, [
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: NO_SPEECH_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]);
+      }
+      return state;
+    }
+
+    case "LISTEN_CONFIRM": {
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const { transcript, alternatives = [] } = normalizedEvent;
+        const lang = detectMix(transcript, ctx.activeLang);
+        const intent = detectYesNo(transcript);
+
+        if (intent === "yes") {
+          const cand = ctx.candidateTopic;
+          return enterBuild(
+            next(state, phase, { activeLang: lang, lastTranscript: transcript }, []),
+            cand?.topicId,
+            cand?.label ?? ""
+          );
+        }
+
+        if (intent === "no") {
+          // Did the child name a DIFFERENT strong topic in the same utterance?
+          const alts = alternatives.length > 0 ? alternatives : [{ transcript }];
+          const { match } = matchTopicAcrossAlternatives(alts);
+          if (
+            isStrongTopicMatch(match) &&
+            match.topicId !== ctx.candidateTopic?.topicId
+          ) {
+            const label = topicDisplayLabel(match.topicId, match.matchedAlias, lang);
+            return enterConfirmSpeak(
+              next(state, phase, { activeLang: lang, lastTranscript: transcript }, []),
+              match.topicId,
+              label,
+              isStruggling(transcript)
+            );
+          }
+
+          const nos = ctx.confirmNos + 1;
+          if (nos >= MAX_CONFIRM_NOS) {
+            return enterTopicGrid(
+              next(state, phase, { activeLang: lang, confirmNos: nos }, [])
+            );
+          }
+          const pack = getPack(lang);
+          return next(
+            state,
+            "CONFIRM_NO_SPEAK",
+            {
+              activeLang: lang,
+              confirmNos: nos,
+              lastTranscript: transcript,
+              caption: showLine(pack.confirmNo, lang),
+            },
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.confirmNo, lang, ctx.slowerMode)]
+          );
+        }
+
+        // Unclear answer -> ask once more ("haan ya nahi?"), then TOPIC_GRID
+        if (ctx.confirmUnclearCount === 0) {
+          const pack = getPack(lang);
+          return next(
+            state,
+            "CONFIRM_CLARIFY_SPEAK",
+            {
+              activeLang: lang,
+              confirmUnclearCount: 1,
+              lastTranscript: transcript,
+              caption: showLine(pack.haaYaNahi, lang),
+            },
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.haaYaNahi, lang, ctx.slowerMode)]
+          );
+        }
+        return enterTopicGrid(state);
+      }
+
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        if (ctx.confirmUnclearCount === 0) {
+          const pack = getPack(ctx.activeLang);
+          return next(
+            state,
+            "CONFIRM_CLARIFY_SPEAK",
+            {
+              confirmUnclearCount: 1,
+              caption: showLine(pack.haaYaNahi, ctx.activeLang),
+            },
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.haaYaNahi, ctx.activeLang, ctx.slowerMode)]
+          );
+        }
+        return enterTopicGrid(state);
+      }
+      return state;
+    }
+
+    case "TOPIC_GRID": {
+      if (normalizedEvent.type === "SELECT_TOPIC") {
+        const meta = getTopicById(normalizedEvent.topicId);
+        const label = meta ? showLine(meta.title, ctx.activeLang) : normalizedEvent.topicId;
+        return enterBuild(
+          next(
+            state,
+            phase,
+            {
+              candidateTopic: {
+                topicId: normalizedEvent.topicId,
+                label,
+                struggling: false,
+              },
+            },
+            []
+          ),
+          normalizedEvent.topicId,
+          label
+        );
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          normalizedEvent.confidence ?? 0
+        );
+      }
+      return state;
+    }
+
+    case "BUILD": {
+      if (normalizedEvent.type === "LESSON_OK") {
+        return startLesson(state, normalizedEvent.lesson);
+      }
+      if (normalizedEvent.type === "LESSON_FAIL") {
+        const nearest = ctx.candidateTopic?.topicId
+          ? getLessonByTopicId(ctx.candidateTopic.topicId)
+          : undefined;
+        if (nearest) return startLesson(state, nearest);
+        return enterTopicGrid(state, !ctx.aiEnabled);
+      }
+      return state;
+    }
+
+    case "LESSON_STEP": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        if (ctx.interruptMode === "command-window") {
+          return next(state, "COMMAND_WINDOW", { interimTranscript: "" }, [
+            {
+              type: "LISTEN",
+              lang: ctx.activeLang,
+              timeoutMs: COMMAND_WINDOW_MS,
+              flippedLocale: ctx.flippedLocale,
+              mode: "command",
+            },
+          ]);
+        }
+        return enterLessonStep(state, ctx.stepIndex + 1);
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const cmd = detectCommand(normalizedEvent.transcript);
+        if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+      }
+      return state;
+    }
+
+    case "COMMAND_WINDOW": {
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const cmd = detectCommand(normalizedEvent.transcript);
+        if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        // Non-command speech during command-window auto-advances
+        return enterLessonStep(state, ctx.stepIndex + 1);
+      }
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        return enterLessonStep(state, ctx.stepIndex + 1);
+      }
+      return state;
+    }
+
+    case "PAUSED": {
+      if (normalizedEvent.type === "RESUME") {
+        return enterLessonStep(state, ctx.stepIndex);
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const cmd = detectCommand(normalizedEvent.transcript);
+        if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+      }
+      return state;
+    }
+
+    case "QUESTION_SPEAK": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return enterListenAnswer(state);
+      }
+      return state;
+    }
+
+    case "LISTEN_ANSWER": {
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const cmd = detectCommand(normalizedEvent.transcript);
+        if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        const lang = detectMix(normalizedEvent.transcript, ctx.activeLang);
+        return evaluateAnswer(
+          next(
+            state,
+            phase,
+            { activeLang: lang, lastTranscript: normalizedEvent.transcript },
+            []
+          ),
+          normalizedEvent.transcript
+        );
+      }
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        if (!ctx.hintUsed) {
+          const pack = getPack(ctx.activeLang);
+          return next(
+            state,
+            "HINT_OFFER",
+            { caption: showLine(pack.thinkingPause, ctx.activeLang) },
+            [
+              { type: "CANCEL_ALL" },
+              speakEffect(pack.thinkingPause, ctx.activeLang, ctx.slowerMode),
+            ]
+          );
+        }
+        return enterGracefulExit(state);
+      }
+      if (normalizedEvent.type === "JUDGE_OK") {
+        if (normalizedEvent.result.correct) {
+          return enterFeedbackCorrect(state, normalizedEvent.result.feedback);
+        }
+        return enterReteach(
+          next(
+            state,
+            phase,
+            { lastMisconception: normalizedEvent.result.misconception },
+            []
+          )
+        );
+      }
+      if (normalizedEvent.type === "JUDGE_FAIL") {
+        return enterReteach(state);
+      }
+      return state;
+    }
+
+    case "HINT_OFFER": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return next(state, "LISTEN_HINT", { interimTranscript: "" }, [
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: ANSWER_SILENCE_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]);
+      }
+      return state;
+    }
+
+    case "LISTEN_HINT": {
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const q = currentQuestion(ctx);
+        // Check if the child already answered the question directly
+        if (q && evaluate(normalizedEvent.transcript, q.expected, []).verdict === "correct") {
+          return enterFeedbackCorrect(state);
+        }
+        const intent = detectYesNo(normalizedEvent.transcript);
+        if (intent === "yes" && q) {
+          return next(
+            state,
+            "HINT_SPEAK",
+            {
+              hintUsed: true,
+              caption: showLine(q.hint, ctx.activeLang),
+            },
+            [{ type: "CANCEL_ALL" }, speakEffect(q.hint, ctx.activeLang, ctx.slowerMode)]
+          );
+        }
+        return enterGracefulExit(state);
+      }
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        return enterGracefulExit(state);
+      }
+      return state;
+    }
+
+    case "HINT_SPEAK": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return enterListenAnswer(state);
+      }
+      return state;
+    }
+
+    case "RETEACH_INTRO": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        const rt = ctx.lesson?.reteach[ctx.reteachCount];
+        const line = rt?.say[0];
+        if (!line) return enterListenAnswer(state);
+        return next(
+          state,
+          "RETEACH_SAY",
+          {
+            reteachLineIndex: 0,
+            caption: showLine(line, ctx.activeLang),
+          },
+          [speakEffect(line, ctx.activeLang, ctx.slowerMode)]
+        );
+      }
+      return state;
+    }
+
+    case "RETEACH_SAY": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        const rt = ctx.lesson?.reteach[ctx.reteachCount];
+        if (!rt) return enterListenAnswer(state);
+        const nextLineIdx = ctx.reteachLineIndex + 1;
+        if (nextLineIdx < rt.say.length) {
+          const line = rt.say[nextLineIdx]!;
+          return next(
+            state,
+            "RETEACH_SAY",
+            {
+              reteachLineIndex: nextLineIdx,
+              caption: showLine(line, ctx.activeLang),
+            },
+            [speakEffect(line, ctx.activeLang, ctx.slowerMode)]
+          );
+        }
+        return next(
+          state,
+          "RETEACH_REASK",
+          { caption: showLine(rt.reask, ctx.activeLang) },
+          [speakEffect(rt.reask, ctx.activeLang, ctx.slowerMode)]
+        );
+      }
+      return state;
+    }
+
+    case "RETEACH_REASK": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return enterListenAnswer(
+          next(state, phase, { reteachCount: ctx.reteachCount + 1 }, [])
+        );
+      }
+      return state;
+    }
+
+    case "FEEDBACK_CORRECT": {
+      if (normalizedEvent.type === "SPEECH_END") {
+        return next(state, "LISTEN_CHOICE", { interimTranscript: "" }, [
+          {
+            type: "LISTEN",
+            lang: ctx.activeLang,
+            timeoutMs: NO_SPEECH_MS,
+            flippedLocale: ctx.flippedLocale,
+            mode: "turn",
+          },
+        ]);
+      }
+      return state;
+    }
+
+    case "LISTEN_CHOICE": {
+      if (normalizedEvent.type === "CHOICE_HARDER") {
+        if (ctx.lesson?.question.harder) {
+          return enterQuestionSpeak(
+            next(
+              state,
+              phase,
+              { usingHarderQuestion: true, reteachCount: 0, hintUsed: false },
+              []
+            )
+          );
+        }
+        return enterListenTopic(state);
+      }
+      if (normalizedEvent.type === "CHOICE_NEW_TOPIC") {
+        return enterTopicGrid(
+          next(
+            state,
+            phase,
+            {
+              lesson: undefined,
+              topic: undefined,
+              candidateTopic: undefined,
+              usingHarderQuestion: false,
+            },
+            []
+          )
+        );
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        const choice = detectPostCorrectChoice(normalizedEvent.transcript);
+        if (choice === "harder" && ctx.lesson?.question.harder) {
+          return enterQuestionSpeak(
+            next(
+              state,
+              phase,
+              { usingHarderQuestion: true, reteachCount: 0, hintUsed: false },
+              []
+            )
+          );
+        }
+        if (choice === "new") {
+          const pack = getPack(ctx.activeLang);
+          return next(
+            state,
+            "GREETING",
+            {
+              lesson: undefined,
+              topic: undefined,
+              candidateTopic: undefined,
+              usingHarderQuestion: false,
+              caption: showLine(pack.greeting, ctx.activeLang),
+            },
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, ctx.activeLang)]
+          );
+        }
+        // Maybe they directly named a new topic!
+        const { match } = matchTopicAcrossAlternatives([
+          { transcript: normalizedEvent.transcript },
+        ]);
+        if (isStrongTopicMatch(match)) {
+          return handleTopicUtterance(
+            state,
+            normalizedEvent.transcript,
+            normalizedEvent.alternatives ?? [],
+            normalizedEvent.confidence ?? 1
+          );
+        }
+        return next(state, phase, { choiceButtonsProminent: true }, []);
+      }
+      if (normalizedEvent.type === "SILENCE" || normalizedEvent.type === "TIMER_EXPIRED") {
+        return next(state, phase, { choiceButtonsProminent: true }, []);
+      }
+      return state;
+    }
+
+    case "GRACEFUL_EXIT": {
+      if (normalizedEvent.type === "GO_SLOWER") {
+        return enterLessonStep(
+          next(
+            state,
+            phase,
+            {
+              slowerMode: true,
+              reteachCount: 0,
+              hintUsed: false,
+            },
+            []
+          ),
+          0
+        );
+      }
+      return state;
+    }
+
+    case "NO_MIC_HELP": {
+      if (normalizedEvent.type === "RETRY_MIC") {
+        return enterGreeting(state);
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          1
+        );
+      }
+      return state;
+    }
+
+    case "ERROR_RECOVERABLE": {
+      if (normalizedEvent.type === "RETRY_MIC") {
+        return enterListenTopic(state);
+      }
+      if (normalizedEvent.type === "SELECT_TOPIC") {
+        return voiceReducer(
+          next(state, "TOPIC_GRID", {}, []),
+          normalizedEvent
+        );
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          1
+        );
+      }
+      return state;
+    }
+  }
+}
+
+export { TOPICS };

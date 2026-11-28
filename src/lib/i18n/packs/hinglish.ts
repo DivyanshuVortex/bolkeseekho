@@ -3,6 +3,37 @@
 import { hi } from "@/lib/i18n/packs/hi";
 import type { Strings } from "@/lib/i18n/strings";
 
-// Hinglish pack shares all Devanagari speech text with hi.
-// The roman field drives on-screen display.
-export const hinglish: Strings = hi;
+// Hinglish pack shares all Devanagari speech text with hi,
+// and uses Roman UI labels for buttons.
+export const hinglish: Strings = {
+  ...hi,
+  ui: {
+    chooseLang: "Apni bhasha chuno",
+    tapToSpeak: "Bolne ke liye dabao",
+    listening: "Sun raha hoon...",
+    speaking: "Bol raha hoon...",
+    thinking: "Soch raha hoon...",
+    blocked: "Mic band hai",
+    ruko: "Ruko",
+    phirSe: "Phir se",
+    aage: "Aage",
+    play: "Chalu karo",
+    tryAgain: "Phir se koshish karo",
+    goSlower: "Dheere chalo",
+    comeBackLater: "Baad mein aao",
+    harderQuestion: "Thoda mushkil sawal",
+    newTopic: "Naya topic",
+    chooseTopic: "Koi topic chuno",
+    typePlaceholder: "Yahan likhkar bhi pooch sakte ho...",
+    send: "Bhejo",
+    aiLabel: "AI",
+    offlineLabel: "Offline",
+    insecureContextHelp: "Mic ke liye localhost ya https par kholo.",
+    micSteps: [
+      "1. Upar address bar mein lock (🔒) ya mic icon dabao",
+      "2. Microphone ko 'Allow' chuno",
+      "3. Neeche 'Phir se koshish karo' dabao",
+    ],
+  },
+};
+

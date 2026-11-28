@@ -16,6 +16,8 @@ export interface Strings {
   offerAfterCorrect: Line;
   gracefulExit: Line;
   offTopicSteer: Line;
+  selfHarmHelp: Line;
+  aiNotSetNote: Line;
   buildingLesson: Line;
   pictureFallback: Line;
   micPermissionDenied: Line;
@@ -23,6 +25,30 @@ export interface Strings {
   checkInternet: Line;
   soundUnavailable: Line;
   haaYaNahi: Line;
+  ui: {
+    chooseLang: string;
+    tapToSpeak: string;
+    listening: string;
+    speaking: string;
+    thinking: string;
+    blocked: string;
+    ruko: string;
+    phirSe: string;
+    aage: string;
+    play: string;
+    tryAgain: string;
+    goSlower: string;
+    comeBackLater: string;
+    harderQuestion: string;
+    newTopic: string;
+    chooseTopic: string;
+    typePlaceholder: string;
+    send: string;
+    aiLabel: string;
+    offlineLabel: string;
+    insecureContextHelp: string;
+    micSteps: [string, string, string];
+  };
 }
 
 /** Fill {topic} placeholder. */
@@ -50,3 +76,4 @@ export function sayLine(line: Line, lang: Lang): string {
   if (lang === "en") return line.en ?? line.hi ?? "";
   return line.hi ?? line.en ?? "";
 }
+

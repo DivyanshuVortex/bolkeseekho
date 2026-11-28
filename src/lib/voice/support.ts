@@ -23,14 +23,13 @@ function waitForVoices(timeoutMs = 1500): Promise<SpeechSynthesisVoice[]> {
       resolve(voices);
       return;
     }
-    let timer: ReturnType<typeof setTimeout>;
     const handler = () => {
       clearTimeout(timer);
       resolve(speechSynthesis.getVoices());
     };
     speechSynthesis.addEventListener("voiceschanged", handler, { once: true });
     // Fallback: resolve after timeout even if voiceschanged never fires
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       speechSynthesis.removeEventListener("voiceschanged", handler);
       resolve(speechSynthesis.getVoices());
     }, timeoutMs);

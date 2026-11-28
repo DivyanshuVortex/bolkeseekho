@@ -13,3 +13,4 @@ export function getPack(lang: Lang): Strings {
 
 export { fmt, rotate, showLine, sayLine } from "@/lib/i18n/strings";
 export type { Strings } from "@/lib/i18n/strings";
+

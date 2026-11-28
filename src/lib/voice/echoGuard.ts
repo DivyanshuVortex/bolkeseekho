@@ -77,3 +77,4 @@ function isCommand(text: string): boolean {
   ];
   return commands.some((c) => text.includes(c));
 }
+

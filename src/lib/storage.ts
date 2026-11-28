@@ -18,3 +18,4 @@ export function saveLang(lang: string): void {
     // ignore quota errors
   }
 }
+

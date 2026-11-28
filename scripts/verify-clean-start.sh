@@ -39,3 +39,4 @@ fi
 echo "Stopping …"
 docker compose down -v
 rm -rf "$TMP"
+

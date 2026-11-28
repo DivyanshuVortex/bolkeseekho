@@ -41,7 +41,7 @@ export function say(line: Line, lang: Lang): string {
 // ---------------------------------------------------------------------------
 
 export type VisualSpec =
-  | { type: "pizza"; slices: number; lit: number[]; label?: string }
+  | { type: "pizza"; slices: number; lit: number[]; label?: string; pulseParts?: boolean }
   | { type: "bar"; parts: number; lit: number[]; label?: string }
   | { type: "numberline"; divisions: number; hopTo?: number; label?: string }
   | { type: "roti"; pieces: number; people: number }
@@ -194,3 +194,4 @@ export interface JudgeResponse {
   misconception?: string;
   feedback?: string;
 }
+

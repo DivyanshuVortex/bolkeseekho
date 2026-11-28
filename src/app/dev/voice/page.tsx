@@ -58,6 +58,7 @@ export default function VoiceDevPage() {
   const [interimText, setInterimText] = useState("");
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [echoRunning, setEchoRunning] = useState(false);
   const [caps, setCaps] = useState<string>("");
   const bargeInAbortRef = useRef<(() => void) | null>(null);
 
@@ -228,6 +229,7 @@ export default function VoiceDevPage() {
     if (bargeInAbortRef.current) {
       bargeInAbortRef.current();
       bargeInAbortRef.current = null;
+      setEchoRunning(false);
       log("ECHO", "stopped barge-in listener");
       return;
     }
@@ -235,6 +237,7 @@ export default function VoiceDevPage() {
     log("ECHO", "Starting echo test — speaking while recognizing…");
     setTtsMode("voice");
     setTtsLang("hi");
+    setEchoRunning(true);
 
     // Start barge-in listener first
     const abort = startBargeIn("hi", {
@@ -410,11 +413,11 @@ export default function VoiceDevPage() {
           onClick={handleEchoTest}
           style={{
             ...btnStyle,
-            background: bargeInAbortRef.current ? "#7f1d1d" : btnStyle.background,
-            borderColor: bargeInAbortRef.current ? "#ef4444" : btnStyle.borderColor,
+            background: echoRunning ? "#7f1d1d" : btnStyle.background,
+            borderColor: echoRunning ? "#ef4444" : btnStyle.borderColor,
           }}
         >
-          {bargeInAbortRef.current ? "Stop Echo Test" : "Start Echo Test"}
+          {echoRunning ? "Stop Echo Test" : "Start Echo Test"}
         </button>
       </section>
 
@@ -512,3 +515,4 @@ function tagColor(tag: string): string {
   if (tag === "VOICES" || tag === "VOICE") return "#38bdf8";
   return "#94a3b8";
 }
+
