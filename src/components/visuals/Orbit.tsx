@@ -29,7 +29,7 @@ export function Orbit({ focus, labels }: OrbitProps) {
       height="100%"
       role="img"
       aria-label={`Solar system orbit focused on ${focus}`}
-      style={{ maxHeight: "230px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "480px" }}
     >
       {/* Orbit rings */}
       {PLANETS.map((p) => (

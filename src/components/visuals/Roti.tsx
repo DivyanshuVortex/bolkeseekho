@@ -31,7 +31,7 @@ export function Roti({ pieces, people }: RotiProps) {
       height="100%"
       role="img"
       aria-label={`Roti in ${safePieces} pieces shared among ${safePeople} people`}
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "460px" }}
     >
       {/* Roti base */}
       <g className="bks-pop-in" style={{ transformOrigin: `${cx}px ${cy}px` }}>

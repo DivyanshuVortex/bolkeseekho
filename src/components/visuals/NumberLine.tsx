@@ -27,7 +27,7 @@ export function NumberLine({ divisions, hopTo, label }: NumberLineProps) {
       height="100%"
       role="img"
       aria-label={`Number line from 0 to 1 in ${safeDiv} divisions${hopTo !== undefined ? `, hopping to ${safeHop}` : ""}`}
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "460px" }}
     >
       {/* Main axis */}
       <line

@@ -29,7 +29,7 @@ export function Bar({ parts, lit, label }: BarProps) {
       height="100%"
       role="img"
       aria-label={`Chocolate bar with ${safeParts} pieces, ${lit.length} selected`}
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "460px" }}
     >
       {/* Wrapper tray */}
       <rect

@@ -25,7 +25,7 @@ export function LightRay({ scene }: LightRayProps) {
         height="100%"
         role="img"
         aria-label="Light travelling in a straight line from a torch"
-        style={{ maxHeight: "200px" }}
+        style={{ width: "100%", height: "100%", maxHeight: "460px" }}
       >
         <Torch x={48} y={100} />
         <g className="bks-fade-in">
@@ -47,7 +47,7 @@ export function LightRay({ scene }: LightRayProps) {
         height="100%"
         role="img"
         aria-label="A hand blocking light to cast a shadow on a wall"
-        style={{ maxHeight: "200px" }}
+        style={{ width: "100%", height: "100%", maxHeight: "460px" }}
       >
         {/* Wall */}
         <rect x="266" y="24" width="22" height="152" rx="4" fill="#94a3b8" />
@@ -79,7 +79,7 @@ export function LightRay({ scene }: LightRayProps) {
       height="100%"
       role="img"
       aria-label="Light ray bouncing off a mirror"
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "460px" }}
     >
       {/* Mirror at bottom */}
       <line x1="80" y1="154" x2="240" y2="154" stroke="#38bdf8" strokeWidth="7" strokeLinecap="round" />

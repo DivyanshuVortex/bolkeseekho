@@ -18,7 +18,7 @@ export function WaterCycle({ stage }: WaterCycleProps) {
       height="100%"
       role="img"
       aria-label={`Water cycle stage: ${stage}`}
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "480px" }}
     >
       {/* Sun */}
       <g className="bks-lit-pulse" style={{ transformOrigin: "54px 42px" }}>

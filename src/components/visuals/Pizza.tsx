@@ -145,7 +145,7 @@ export function Pizza({ slices, lit, label, pulseParts }: PizzaProps) {
       height="100%"
       role="img"
       aria-label={`Pizza with ${safeSlices} slices${lit.length ? `, ${lit.length} highlighted` : ""}`}
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "460px" }}
     >
       {/* Crust outer ring */}
       <g className="bks-pop-in" style={{ transformOrigin: `${cx}px ${cy}px` }}>

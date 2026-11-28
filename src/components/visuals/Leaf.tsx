@@ -16,7 +16,7 @@ export function Leaf({ show }: LeafProps) {
       height="100%"
       role="img"
       aria-label={`Leaf showing ${show.join(", ") || "kitchen"}`}
-      style={{ maxHeight: "200px" }}
+      style={{ width: "100%", height: "100%", maxHeight: "460px" }}
     >
       {/* Sun top-left */}
       {active.has("sun") && (

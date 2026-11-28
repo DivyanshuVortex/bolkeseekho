@@ -64,8 +64,7 @@ export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.React
       style={{
         width: "100%",
         height: "100%",
-        maxWidth: "480px",
-        maxHeight: "320px",
+        padding: "0.75rem",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

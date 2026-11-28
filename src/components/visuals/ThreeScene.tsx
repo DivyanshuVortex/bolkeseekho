@@ -2,8 +2,8 @@
 // components/visuals/ThreeScene.tsx
 // Dual-backend interactive Three.js 3D visual engine:
 //   1) Full THREE.WebGLRenderer with procedural textures when WebGL is enabled.
-//   2) Pure Three.js PerspectiveCamera + Vector3.project() 3D Software Canvas Renderer
-//      when WebGL is disabled in Chrome (zero console errors, still full 3D + drag rotate!).
+//   2) Rich Three.js PerspectiveCamera + Vector3.project() 3D Canvas Diorama Renderer
+//      when WebGL is disabled in Chrome (zero console errors, realistic 3D scenes + drag rotate!).
 
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
@@ -52,23 +52,12 @@ function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTextu
       grad.addColorStop(1, "#facc15");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 256, 128);
-      ctx.fillStyle = "rgba(255, 247, 237, 0.35)";
-      for (let i = 0; i < 18; i++) {
-        ctx.beginPath();
-        ctx.arc((i * 47) % 256, (i * 29) % 128, 10 + (i % 8), 0, Math.PI * 2);
-        ctx.fill();
-      }
     } else if (kind === "banded") {
       const bands = ["#ea580c", "#fed7aa", "#c2410c", "#fdba74", "#9a3412", "#fde68a"];
       for (let i = 0; i < 10; i++) {
         ctx.fillStyle = bands[i % bands.length]!;
         ctx.fillRect(0, i * 13, 256, 13);
       }
-      // Great red spot hint
-      ctx.fillStyle = "rgba(185, 28, 28, 0.65)";
-      ctx.beginPath();
-      ctx.ellipse(150, 74, 20, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
     } else if (kind === "pizza") {
       ctx.fillStyle = "#fde047";
       ctx.fillRect(0, 0, 256, 128);
@@ -132,7 +121,7 @@ function hasWebGL(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Unified Scene Blueprint used by BOTH WebGL and Three.js Software 3D
+// Blueprint Types (for Orbit, scene3d, and WebGL)
 // ---------------------------------------------------------------------------
 
 interface RenderEntity {
@@ -177,7 +166,7 @@ function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
         {
           kind: "sphere",
           pos: new THREE.Vector3(0, 0, 0),
-          radius: 1.4,
+          radius: 1.45,
           scale: [1, 1, 1],
           color: "#0284c7",
           texture: "earth",
@@ -201,421 +190,720 @@ function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
 
   const s = clampVisualSpec(spec);
 
-  switch (s.type) {
-    case "orbit": {
-      const planets = [
-        { name: "Mercury", r: 1.15, size: 0.16, color: "#cbd5e1", speed: 1.4, angle: 0.4, tex: "solid" },
-        { name: "Venus", r: 1.58, size: 0.23, color: "#fde68a", speed: 1.05, angle: 1.9, tex: "banded" },
-        { name: "Earth", r: 2.08, size: 0.27, color: "#38bdf8", speed: 0.8, angle: 3.1, tex: "earth" },
-        { name: "Mars", r: 2.58, size: 0.2, color: "#ef4444", speed: 0.62, angle: 4.5, tex: "solid" },
-        { name: "Jupiter", r: 3.3, size: 0.48, color: "#fb923c", speed: 0.4, angle: 0.9, tex: "banded" },
-        { name: "Saturn", r: 4.15, size: 0.39, color: "#fcd34d", speed: 0.28, angle: 2.6, tex: "banded", ring: "#fef3c7" },
-        { name: "Uranus", r: 4.85, size: 0.28, color: "#67e8f9", speed: 0.2, angle: 4.0, tex: "solid" },
-        { name: "Neptune", r: 5.45, size: 0.27, color: "#3b82f6", speed: 0.15, angle: 5.4, tex: "solid" },
-      ];
-      const entities: RenderEntity[] = [
-        {
-          kind: "sphere",
-          pos: new THREE.Vector3(0, 0, 0),
-          radius: 0.68,
-          scale: [1, 1, 1],
-          color: "#fbbf24",
-          texture: "sun",
-          emissive: true,
-          label: s.labels ? "Sun" : undefined,
-        },
-      ];
-      const orbitRings: Array<{ r: number; dimmed?: boolean }> = [];
-      for (const p of planets) {
-        const dimmed =
-          (s.focus === "sun" && p.name !== "Mercury") ||
-          (s.focus === "earth" && p.name !== "Earth");
-        orbitRings.push({ r: p.r, dimmed });
-        entities.push({
-          kind: "sphere",
-          pos: new THREE.Vector3(Math.cos(p.angle) * p.r, 0, Math.sin(p.angle) * p.r),
-          radius: p.size,
-          scale: [1, 1, 1],
-          color: p.color,
-          texture: p.tex,
-          ringColor: p.ring,
-          dimmed,
-          label: s.labels && (!dimmed || s.focus === "all") ? p.name : undefined,
-          orbitRadius: p.r,
-          orbitSpeed: p.speed,
-          orbitAngle: p.angle,
-        });
-      }
-      return { cameraPos: [0, 5.0, 9.6], entities, arrows: [], orbitRings };
+  if (s.type === "orbit") {
+    const planets = [
+      { name: "Mercury", r: 1.15, size: 0.16, color: "#cbd5e1", speed: 1.4, angle: 0.4, tex: "solid" },
+      { name: "Venus", r: 1.58, size: 0.23, color: "#fde68a", speed: 1.05, angle: 1.9, tex: "banded" },
+      { name: "Earth", r: 2.08, size: 0.27, color: "#38bdf8", speed: 0.8, angle: 3.1, tex: "earth" },
+      { name: "Mars", r: 2.58, size: 0.2, color: "#ef4444", speed: 0.62, angle: 4.5, tex: "solid" },
+      { name: "Jupiter", r: 3.3, size: 0.48, color: "#fb923c", speed: 0.4, angle: 0.9, tex: "banded" },
+      { name: "Saturn", r: 4.15, size: 0.39, color: "#fcd34d", speed: 0.28, angle: 2.6, tex: "banded", ring: "#fef3c7" },
+      { name: "Uranus", r: 4.85, size: 0.28, color: "#67e8f9", speed: 0.2, angle: 4.0, tex: "solid" },
+      { name: "Neptune", r: 5.45, size: 0.27, color: "#3b82f6", speed: 0.15, angle: 5.4, tex: "solid" },
+    ];
+    const entities: RenderEntity[] = [
+      {
+        kind: "sphere",
+        pos: new THREE.Vector3(0, 0, 0),
+        radius: 0.68,
+        scale: [1, 1, 1],
+        color: "#fbbf24",
+        texture: "sun",
+        emissive: true,
+        label: s.labels ? "Sun" : undefined,
+      },
+    ];
+    const orbitRings: Array<{ r: number; dimmed?: boolean }> = [];
+    for (const p of planets) {
+      const dimmed =
+        (s.focus === "sun" && p.name !== "Mercury") ||
+        (s.focus === "earth" && p.name !== "Earth");
+      orbitRings.push({ r: p.r, dimmed });
+      entities.push({
+        kind: "sphere",
+        pos: new THREE.Vector3(Math.cos(p.angle) * p.r, 0, Math.sin(p.angle) * p.r),
+        radius: p.size,
+        scale: [1, 1, 1],
+        color: p.color,
+        texture: p.tex,
+        ringColor: p.ring,
+        dimmed,
+        label: s.labels && (!dimmed || s.focus === "all") ? p.name : undefined,
+        orbitRadius: p.r,
+        orbitSpeed: p.speed,
+        orbitAngle: p.angle,
+      });
     }
+    return { cameraPos: [0, 5.0, 9.6], entities, arrows: [], orbitRings };
+  }
 
-    case "pizza": {
-      const litSet = new Set(s.lit);
-      const entities: RenderEntity[] = [];
-      if (s.slices === 1) {
-        entities.push({
-          kind: "cylinder",
-          pos: new THREE.Vector3(0, 0, 0),
-          radius: 2.3,
-          scale: [1, 0.22, 1],
-          color: litSet.has(0) ? "#f59e0b" : "#fde047",
-          texture: "pizza",
-          label: s.label ?? "1 Whole Pizza",
-        });
-      } else {
-        for (let i = 0; i < s.slices; i++) {
-          const ang = (i / s.slices) * Math.PI * 2;
-          const isLit = litSet.has(i);
-          const rDist = isLit ? 1.45 : 1.15;
-          entities.push({
-            kind: "cylinder",
-            pos: new THREE.Vector3(Math.cos(ang) * rDist, isLit ? 0.5 : 0, Math.sin(ang) * rDist),
-            radius: Math.max(0.45, 2.6 / Math.sqrt(s.slices)),
-            scale: [1, 0.22, 1],
-            color: isLit ? "#f59e0b" : "#fde047",
-            texture: "pizza",
-            bob: isLit,
-            bobPhase: i * 0.5,
-          });
-        }
-      }
-      return {
-        cameraPos: [0, 4.4, 7.6],
-        entities,
-        arrows: [],
-        orbitRings: [],
-        title: s.label,
-      };
-    }
+  if (s.type === "scene3d") {
+    const entities: RenderEntity[] = s.objects.map((o: Scene3DObject, idx: number) => ({
+      kind: o.shape,
+      pos: new THREE.Vector3(o.position[0], o.position[1], o.position[2]),
+      radius: o.radius ?? 0.55,
+      scale: o.scale ?? [1, 1, 1],
+      color: o.color,
+      texture: o.texture,
+      ringColor: o.ringColor,
+      label: o.label,
+      bob: o.bob,
+      bobPhase: idx * 0.6,
+      emissive: o.texture === "sun" || o.texture === "glow",
+      orbitRadius: o.orbitRadius,
+      orbitSpeed: o.orbitSpeed,
+      orbitAngle: idx * 1.1,
+    }));
+    const arrows: RenderArrow[] = (s.arrows ?? []).map((a) => ({
+      from: new THREE.Vector3(a.from[0], a.from[1], a.from[2]),
+      to: new THREE.Vector3(a.to[0], a.to[1], a.to[2]),
+      color: a.color ?? "#fbbf24",
+      label: a.label,
+    }));
+    return { cameraPos: [0, 3.2, 8.6], entities, arrows, orbitRings: [], title: s.title };
+  }
 
-    case "bar": {
-      const litSet = new Set(s.lit);
-      const cols = s.parts <= 8 ? s.parts : Math.ceil(s.parts / 2);
-      const rows = s.parts <= 8 ? 1 : 2;
-      const cellW = Math.min(0.82, 5.2 / cols);
-      const gap = 0.12;
-      const totalW = cols * cellW + (cols - 1) * gap;
-      const entities: RenderEntity[] = [];
-      for (let i = 0; i < s.parts; i++) {
-        const r = Math.floor(i / cols);
-        const c = i % cols;
-        const x = -totalW / 2 + cellW / 2 + c * (cellW + gap);
-        const z = (r - (rows - 1) / 2) * 1.05;
-        const isLit = litSet.has(i);
-        entities.push({
-          kind: "box",
-          pos: new THREE.Vector3(x, isLit ? 0.48 : 0, z),
-          radius: cellW * 0.55,
-          scale: [cellW, 0.38, 0.85],
-          color: isLit ? "#f59e0b" : "#6b3e26",
-          texture: isLit ? "solid" : "chocolate",
-          bob: isLit,
-          bobPhase: i * 0.4,
-        });
-      }
-      return {
-        cameraPos: [0, 3.8, 7.4],
-        entities,
-        arrows: [],
-        orbitRings: [],
-        title: s.label,
-      };
-    }
+  return { cameraPos: [0, 3.2, 8.2], entities: [], arrows: [], orbitRings: [] };
+}
 
-    case "numberline": {
-      const w = 6.0;
-      const step = w / s.divisions;
-      const entities: RenderEntity[] = [];
-      for (let i = 0; i <= s.divisions; i++) {
-        const x = -w / 2 + i * step;
-        entities.push({
-          kind: "cylinder",
-          pos: new THREE.Vector3(x, 0, 0),
-          radius: 0.08,
-          scale: [1, i === 0 || i === s.divisions ? 0.8 : 0.45, 1],
-          color: s.hopTo !== undefined && i <= s.hopTo ? "#fbbf24" : "#64748b",
-          label: i === 0 ? "0" : i === s.divisions ? "1" : undefined,
-        });
-      }
-      if (s.hopTo !== undefined) {
-        const tx = -w / 2 + s.hopTo * step;
-        entities.push({
-          kind: "sphere",
-          pos: new THREE.Vector3(tx, 0.65, 0),
-          radius: 0.3,
-          scale: [1, 1, 1],
-          color: "#f59e0b",
-          emissive: true,
-          bob: true,
-          label: s.label,
-        });
-      }
-      return { cameraPos: [0, 2.4, 7.8], entities, arrows: [], orbitRings: [] };
-    }
+// ---------------------------------------------------------------------------
+// Realistic 3D Projected Diorama Renderer (Three.js PerspectiveCamera + Canvas2D)
+// ---------------------------------------------------------------------------
 
-    case "lightray": {
-      const entities: RenderEntity[] = [
-        {
-          kind: "cylinder",
-          pos: new THREE.Vector3(-2.8, 0, 0),
-          radius: 0.3,
-          scale: [1, 1.1, 1],
-          color: "#64748b",
-          label: "Torch",
-        },
-      ];
-      const arrows: RenderArrow[] = [];
-      if (s.scene === "straight") {
-        arrows.push({
-          from: new THREE.Vector3(-2.3, 0, 0),
-          to: new THREE.Vector3(2.8, 0, 0),
-          color: "#fde047",
-          label: "Straight Ray",
-        });
-      } else if (s.scene === "shadow") {
-        entities.push({
-          kind: "box",
-          pos: new THREE.Vector3(0, 0, 0),
-          radius: 0.55,
-          scale: [0.3, 1.2, 1.0],
-          color: "#fb923c",
-          label: "Hand",
-        });
-        entities.push({
-          kind: "box",
-          pos: new THREE.Vector3(2.7, 0, 0),
-          radius: 0.8,
-          scale: [0.25, 2.6, 2.4],
-          color: "#334155",
-          label: "Shadow Wall",
-        });
-        arrows.push({
-          from: new THREE.Vector3(-2.3, 0, 0),
-          to: new THREE.Vector3(-0.2, 0, 0),
-          color: "#fde047",
-        });
-      } else {
-        entities.push({
-          kind: "box",
-          pos: new THREE.Vector3(0, -1.0, 0),
-          radius: 0.8,
-          scale: [2.8, 0.16, 1.4],
-          color: "#38bdf8",
-          label: "Mirror",
-        });
-        arrows.push({
-          from: new THREE.Vector3(-2.0, 1.2, 0),
-          to: new THREE.Vector3(0, -0.9, 0),
-          color: "#fde047",
-        });
-        arrows.push({
-          from: new THREE.Vector3(0, -0.9, 0),
-          to: new THREE.Vector3(2.0, 1.2, 0),
-          color: "#f59e0b",
-          label: "Reflected",
-        });
-      }
-      return { cameraPos: [0, 2.6, 7.6], entities, arrows, orbitRings: [] };
-    }
+type Projector = (x: number, y: number, z: number) => { x: number; y: number; dist: number };
 
-    case "leaf": {
-      const show = new Set(s.show);
-      const entities: RenderEntity[] = [
-        {
-          kind: "sphere",
-          pos: new THREE.Vector3(0, 0, 0),
-          radius: 1.35,
-          scale: [1.3, 0.25, 0.9],
-          color: "#22c55e",
-          label: "Leaf Kitchen",
-        },
-      ];
-      const arrows: RenderArrow[] = [];
-      if (show.has("sun")) {
-        entities.push({
-          kind: "sphere",
-          pos: new THREE.Vector3(-2.4, 1.9, -0.5),
-          radius: 0.55,
-          scale: [1, 1, 1],
-          color: "#fbbf24",
-          texture: "sun",
-          emissive: true,
-          label: "Sunlight",
-        });
-      }
-      if (show.has("water")) {
-        entities.push({
-          kind: "sphere",
-          pos: new THREE.Vector3(-2.0, -0.9, 0.6),
-          radius: 0.3,
-          scale: [1, 1, 1],
-          color: "#38bdf8",
-          bob: true,
-          label: "Water",
-        });
-      }
-      if (show.has("co2")) {
-        arrows.push({
-          from: new THREE.Vector3(-2.8, 0.4, 0.8),
-          to: new THREE.Vector3(-0.9, 0.2, 0.4),
-          color: "#e2e8f0",
-          label: "CO₂ in",
-        });
-      }
-      if (show.has("o2")) {
-        arrows.push({
-          from: new THREE.Vector3(0.9, 0.2, 0.4),
-          to: new THREE.Vector3(2.8, 0.9, 0.5),
-          color: "#6ee7b7",
-          label: "O₂ out",
-        });
-      }
-      if (show.has("glucose")) {
-        entities.push({
-          kind: "sphere",
-          pos: new THREE.Vector3(0, 0.55, 0),
-          radius: 0.42,
-          scale: [1, 1, 1],
-          color: "#fef08a",
-          emissive: true,
-          bob: true,
-          label: "Food (Glucose)",
-        });
-      }
-      return { cameraPos: [0, 3.0, 7.8], entities, arrows, orbitRings: [] };
-    }
+function drawPillLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color = "#fef3c7",
+  border = "rgba(245, 158, 11, 0.7)"
+) {
+  ctx.save();
+  ctx.font = "bold 12px system-ui, sans-serif";
+  const tw = ctx.measureText(text).width + 16;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.beginPath();
+  ctx.roundRect(x - tw / 2, y - 12, tw, 24, 9);
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
 
-    case "watercycle": {
-      const entities: RenderEntity[] = [
-        {
-          kind: "box",
-          pos: new THREE.Vector3(-1.4, -1.1, 0),
-          radius: 1.2,
-          scale: [3.0, 0.45, 2.2],
-          color: "#0284c7",
-          label: "Sea",
-        },
-        {
-          kind: "cone",
-          pos: new THREE.Vector3(1.6, -0.3, 0),
-          radius: 1.35,
-          scale: [1, 1.3, 1],
-          color: "#16a34a",
-          label: "Hills",
-        },
-        {
-          kind: "sphere",
-          pos: new THREE.Vector3(-2.3, 1.7, -0.4),
-          radius: 0.52,
-          scale: [1, 1, 1],
-          color: "#fbbf24",
-          texture: "sun",
-          emissive: true,
-        },
-        {
-          kind: "sphere",
-          pos: new THREE.Vector3(1.3, 1.65, 0),
-          radius: 0.68,
-          scale: [1.4, 0.8, 1],
-          color: "#f8fafc",
-          label: "Cloud",
-        },
-      ];
-      const arrows: RenderArrow[] = [];
-      if (s.stage === "evaporation" || s.stage === "all") {
-        arrows.push({
-          from: new THREE.Vector3(-1.4, -0.5, 0.3),
-          to: new THREE.Vector3(-0.9, 1.3, 0.2),
-          color: "#38bdf8",
-          label: "Evaporation",
-        });
-      }
-      if (s.stage === "condensation" || s.stage === "all") {
-        arrows.push({
-          from: new THREE.Vector3(-0.7, 1.5, 0.2),
-          to: new THREE.Vector3(0.6, 1.65, 0.2),
-          color: "#fef08a",
-          label: "Condensation",
-        });
-      }
-      if (s.stage === "rain" || s.stage === "all") {
-        arrows.push({
-          from: new THREE.Vector3(1.4, 1.1, 0.3),
-          to: new THREE.Vector3(1.5, -0.2, 0.3),
-          color: "#60a5fa",
-          label: "Rain",
-        });
-      }
-      return { cameraPos: [0, 2.6, 7.8], entities, arrows, orbitRings: [] };
-    }
+function drawWaterCycleDiorama(
+  ctx: CanvasRenderingContext2D,
+  proj: Projector,
+  w: number,
+  h: number,
+  t: number,
+  stage: "evaporation" | "condensation" | "rain" | "all"
+) {
+  const showEvap = stage === "evaporation" || stage === "all";
+  const showCond = stage === "condensation" || stage === "all";
+  const showRain = stage === "rain" || stage === "all";
 
-    case "roti": {
-      const entities: RenderEntity[] = [
-        {
-          kind: "cylinder",
-          pos: new THREE.Vector3(-1.2, 0, 0),
-          radius: 1.5,
-          scale: [1, 0.16, 1],
-          color: "#f5d08a",
-          label: `Roti (${s.pieces})`,
-        },
-      ];
-      for (let i = 0; i < s.people; i++) {
-        const y = (i - (s.people - 1) / 2) * 0.9;
-        entities.push({
-          kind: "sphere",
-          pos: new THREE.Vector3(1.9, y, 0),
-          radius: 0.32,
-          scale: [1, 1, 1],
-          color: "#38bdf8",
-          bob: true,
-          bobPhase: i * 0.5,
-        });
-      }
-      return { cameraPos: [0, 2.2, 7.4], entities, arrows: [], orbitRings: [] };
-    }
+  // Subtle sky glow
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, "rgba(14, 116, 144, 0.22)");
+  sky.addColorStop(0.65, "rgba(15, 23, 42, 0.05)");
+  sky.addColorStop(1, "rgba(2, 6, 23, 0.45)");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
 
-    case "scene3d": {
-      const entities: RenderEntity[] = s.objects.map((o: Scene3DObject, idx: number) => ({
-        kind: o.shape,
-        pos: new THREE.Vector3(o.position[0], o.position[1], o.position[2]),
-        radius: o.radius ?? 0.55,
-        scale: o.scale ?? [1, 1, 1],
-        color: o.color,
-        texture: o.texture,
-        ringColor: o.ringColor,
-        label: o.label,
-        bob: o.bob,
-        bobPhase: idx * 0.6,
-        emissive: o.texture === "sun" || o.texture === "glow",
-        orbitRadius: o.orbitRadius,
-        orbitSpeed: o.orbitSpeed,
-        orbitAngle: idx * 1.1,
-      }));
-      const arrows: RenderArrow[] = (s.arrows ?? []).map((a) => ({
-        from: new THREE.Vector3(a.from[0], a.from[1], a.from[2]),
-        to: new THREE.Vector3(a.to[0], a.to[1], a.to[2]),
-        color: a.color ?? "#fbbf24",
-        label: a.label,
-      }));
-      return {
-        cameraPos: [0, 3.2, 8.6],
-        entities,
-        arrows,
-        orbitRings: [],
-        title: s.title,
-      };
+  // 3D Ground Slab (left sea + right green land)
+  const pFL = proj(-4.2, -1.6, 1.4);
+  const pFR = proj(4.2, -1.6, 1.4);
+  const pBR = proj(4.2, -1.6, -1.6);
+  const pBL = proj(-4.2, -1.6, -1.6);
+  const pMidF = proj(0.2, -1.6, 1.4);
+  const pMidB = proj(0.2, -1.6, -1.6);
+
+  // Sea polygon
+  const seaGrad = ctx.createLinearGradient(pBL.x, pBL.y, pMidF.x, pMidF.y);
+  seaGrad.addColorStop(0, "#0369a1");
+  seaGrad.addColorStop(1, "#0ea5e9");
+  ctx.fillStyle = seaGrad;
+  ctx.beginPath();
+  ctx.moveTo(pFL.x, pFL.y);
+  ctx.lineTo(pMidF.x, pMidF.y);
+  ctx.lineTo(pMidB.x, pMidB.y);
+  ctx.lineTo(pBL.x, pBL.y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sea front thickness
+  ctx.fillStyle = "#075985";
+  ctx.beginPath();
+  ctx.moveTo(pFL.x, pFL.y);
+  ctx.lineTo(pMidF.x, pMidF.y);
+  ctx.lineTo(pMidF.x, pMidF.y + 22);
+  ctx.lineTo(pFL.x, pFL.y + 22);
+  ctx.closePath();
+  ctx.fill();
+
+  // Animated sea wave highlights
+  ctx.strokeStyle = "rgba(186, 230, 253, 0.55)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    const wp1 = proj(-3.4 + i * 0.2, -1.55, -0.8 + i * 0.75);
+    const wp2 = proj(-0.4, -1.55, -0.8 + i * 0.75);
+    const shift = Math.sin(t * 2 + i) * 6;
+    ctx.beginPath();
+    ctx.moveTo(wp1.x, wp1.y);
+    ctx.quadraticCurveTo((wp1.x + wp2.x) / 2, wp1.y - 5 + shift, wp2.x, wp2.y);
+    ctx.stroke();
+  }
+
+  // Green Valley Base
+  const landGrad = ctx.createLinearGradient(pMidB.x, pMidB.y, pFR.x, pFR.y);
+  landGrad.addColorStop(0, "#15803d");
+  landGrad.addColorStop(1, "#22c55e");
+  ctx.fillStyle = landGrad;
+  ctx.beginPath();
+  ctx.moveTo(pMidF.x, pMidF.y);
+  ctx.lineTo(pFR.x, pFR.y);
+  ctx.lineTo(pBR.x, pBR.y);
+  ctx.lineTo(pMidB.x, pMidB.y);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "#14532d";
+  ctx.beginPath();
+  ctx.moveTo(pMidF.x, pMidF.y);
+  ctx.lineTo(pFR.x, pFR.y);
+  ctx.lineTo(pFR.x, pFR.y + 22);
+  ctx.lineTo(pMidF.x, pMidF.y + 22);
+  ctx.closePath();
+  ctx.fill();
+
+  // Layered 3D Mountain Peaks (lit side + shaded side + snow cap)
+  const peaks = [
+    { x: 1.9, z: -0.6, h: 2.3, w: 1.5, c1: "#16a34a", c2: "#14532d" },
+    { x: 3.0, z: -0.2, h: 2.8, w: 1.65, c1: "#22c55e", c2: "#166534" },
+  ];
+  for (const pk of peaks) {
+    const top = proj(pk.x, -1.6 + pk.h, pk.z);
+    const left = proj(pk.x - pk.w, -1.6, pk.z + 0.5);
+    const mid = proj(pk.x, -1.6, pk.z + 0.9);
+    const right = proj(pk.x + pk.w, -1.6, pk.z + 0.2);
+
+    ctx.fillStyle = pk.c1;
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(left.x, left.y);
+    ctx.lineTo(mid.x, mid.y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = pk.c2;
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(mid.x, mid.y);
+    ctx.lineTo(right.x, right.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow cap
+    ctx.fillStyle = "#f1f5f9";
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(top.x + (left.x - top.x) * 0.28, top.y + (left.y - top.y) * 0.28);
+    ctx.lineTo(top.x + (mid.x - top.x) * 0.24, top.y + (mid.y - top.y) * 0.24);
+    ctx.lineTo(top.x + (right.x - top.x) * 0.28, top.y + (right.y - top.y) * 0.28);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Winding river from mountain down to the sea
+  const r1 = proj(2.2, -1.5, 0.2);
+  const r2 = proj(1.2, -1.55, 0.5);
+  const r3 = proj(0.2, -1.58, 0.2);
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 7;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(r1.x, r1.y);
+  ctx.quadraticCurveTo(r2.x, r2.y, r3.x, r3.y);
+  ctx.stroke();
+
+  // Glowing Sun with rays
+  const sunP = proj(-2.8, 2.1, -0.5);
+  const sunR = Math.max(24, (h * 0.42) / Math.max(1, sunP.dist) * 8);
+  const glow = ctx.createRadialGradient(sunP.x, sunP.y, sunR * 0.3, sunP.x, sunP.y, sunR * 2.5);
+  glow.addColorStop(0, "rgba(253, 224, 71, 0.9)");
+  glow.addColorStop(0.5, "rgba(245, 158, 11, 0.3)");
+  glow.addColorStop(1, "rgba(245, 158, 11, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(sunP.x, sunP.y, sunR * 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const sunBall = ctx.createRadialGradient(sunP.x - sunR * 0.25, sunP.y - sunR * 0.25, 4, sunP.x, sunP.y, sunR);
+  sunBall.addColorStop(0, "#fef9c3");
+  sunBall.addColorStop(0.5, "#fbbf24");
+  sunBall.addColorStop(1, "#ea580c");
+  ctx.fillStyle = sunBall;
+  ctx.beginPath();
+  ctx.arc(sunP.x, sunP.y, sunR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fluffy multi-puff 3D Cloud
+  const cloudPuffs = [
+    [-0.9, 1.9, 0, 0.55],
+    [-0.35, 2.25, 0.1, 0.72],
+    [0.3, 2.2, 0.05, 0.68],
+    [0.9, 1.9, 0, 0.54],
+    [0.0, 1.85, 0.2, 0.62],
+  ];
+  const cloudBaseColor = showRain ? "#94a3b8" : "#e2e8f0";
+  const cloudAlpha = showCond || showRain ? 1 : 0.65;
+  ctx.save();
+  ctx.globalAlpha = cloudAlpha;
+  for (const [cx, cy, cz, cr] of cloudPuffs) {
+    const cp = proj(cx + 1.5, cy, cz);
+    const pr = (h * 0.52) / Math.max(1, cp.dist) * cr * 2.2;
+    const cg = ctx.createRadialGradient(cp.x - pr * 0.25, cp.y - pr * 0.3, pr * 0.1, cp.x, cp.y, pr);
+    cg.addColorStop(0, "#ffffff");
+    cg.addColorStop(0.7, cloudBaseColor);
+    cg.addColorStop(1, "#64748b");
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(cp.x, cp.y, pr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Animated Evaporation wisps rising from sea
+  if (showEvap) {
+    for (let i = 0; i < 4; i++) {
+      const phase = (t * 0.6 + i * 0.25) % 1;
+      const wx = -2.6 + i * 0.7;
+      const wy = -1.3 + phase * 2.8;
+      const wp = proj(wx, wy, 0);
+      ctx.save();
+      ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.85;
+      ctx.strokeStyle = "#7dd3fc";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(wp.x, wp.y + 18);
+      ctx.quadraticCurveTo(wp.x - 8, wp.y + 8, wp.x + 4, wp.y - 6);
+      ctx.quadraticCurveTo(wp.x + 10, wp.y - 16, wp.x, wp.y - 24);
+      ctx.stroke();
+      ctx.restore();
     }
+    const lbl = proj(-1.7, 0.3, 0);
+    drawPillLabel(ctx, "Evaporation ↑", lbl.x, lbl.y, "#7dd3fc", "#0284c7");
+  }
+
+  // Condensation flow arrow
+  if (showCond) {
+    const c1 = proj(-0.6, 1.9, 0);
+    const c2 = proj(0.55, 2.0, 0);
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(c1.x, c1.y);
+    ctx.lineTo(c2.x, c2.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const lbl = proj(1.5, 2.8, 0);
+    drawPillLabel(ctx, "Condensation (Clouds)", lbl.x, lbl.y, "#fef08a", "#eab308");
+  }
+
+  // Animated Rain streaks falling onto mountains
+  if (showRain) {
+    ctx.strokeStyle = "#60a5fa";
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 10; i++) {
+      const phase = (t * 1.4 + i * 0.17) % 1;
+      const rx = 0.7 + (i % 5) * 0.42;
+      const ry = 1.4 - phase * 2.4;
+      const rp = proj(rx, ry, 0.2);
+      ctx.save();
+      ctx.globalAlpha = Math.sin(phase * Math.PI);
+      ctx.beginPath();
+      ctx.moveTo(rp.x, rp.y);
+      ctx.lineTo(rp.x - 4, rp.y + 16);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const lbl = proj(1.7, 0.4, 0.4);
+    drawPillLabel(ctx, "Rain ↓", lbl.x, lbl.y, "#93c5fd", "#3b82f6");
+  }
+
+  const seaLbl = proj(-1.9, -1.65, 1.1);
+  drawPillLabel(ctx, "Sea", seaLbl.x, seaLbl.y + 12, "#bae6fd", "#0284c7");
+}
+
+function drawPizzaDiorama(
+  ctx: CanvasRenderingContext2D,
+  proj: Projector,
+  t: number,
+  slices: number,
+  lit: number[],
+  label?: string
+) {
+  const litSet = new Set(lit);
+  const r = 2.35;
+  const boardR = 2.75;
+
+  // Wooden board shadow & disc
+  ctx.fillStyle = "#451a03";
+  ctx.beginPath();
+  for (let i = 0; i <= 40; i++) {
+    const a = (i / 40) * Math.PI * 2;
+    const pt = proj(Math.cos(a) * boardR, -0.25, Math.sin(a) * boardR);
+    if (i === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  const drawSector = (idx: number, yOff: number, pull: number) => {
+    const start = (idx / slices) * Math.PI * 2;
+    const end = ((idx + 1) / slices) * Math.PI * 2;
+    const mid = (start + end) / 2;
+    const dx = Math.cos(mid) * pull;
+    const dz = Math.sin(mid) * pull;
+    const isLit = litSet.has(idx);
+
+    const center = proj(dx, yOff, dz);
+    const segs = slices === 1 ? 36 : Math.max(8, Math.ceil(36 / slices));
+
+    // Extruded crust outer skirt
+    ctx.fillStyle = isLit ? "#d97706" : "#92400e";
+    ctx.beginPath();
+    for (let s = 0; s <= segs; s++) {
+      const a = start + (s / segs) * (end - start);
+      const pt = proj(dx + Math.cos(a) * r, yOff - 0.16, dz + Math.sin(a) * r);
+      if (s === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    for (let s = segs; s >= 0; s--) {
+      const a = start + (s / segs) * (end - start);
+      const pt = proj(dx + Math.cos(a) * r, yOff, dz + Math.sin(a) * r);
+      ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Top cheese wedge
+    ctx.fillStyle = isLit ? "#fbbf24" : "#fde68a";
+    ctx.strokeStyle = "#92400e";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    if (slices > 1) ctx.moveTo(center.x, center.y);
+    for (let s = 0; s <= segs; s++) {
+      const a = start + (s / segs) * (end - start);
+      const pt = proj(dx + Math.cos(a) * r, yOff, dz + Math.sin(a) * r);
+      if (slices === 1 && s === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    if (slices > 1) ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crust rim highlight
+    ctx.strokeStyle = "#b45309";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    for (let s = 0; s <= segs; s++) {
+      const a = start + (s / segs) * (end - start);
+      const pt = proj(dx + Math.cos(a) * (r * 0.94), yOff, dz + Math.sin(a) * (r * 0.94));
+      if (s === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    }
+    ctx.stroke();
+
+    // Pepperoni toppings
+    const pepOffsets = slices === 1 ? [0.45, 0.6, 0.35, 0.55] : [0.55];
+    pepOffsets.forEach((frac, k) => {
+      const pAng = slices === 1 ? k * 1.55 + 0.4 : mid;
+      const pp = proj(dx + Math.cos(pAng) * r * frac, yOff + 0.02, dz + Math.sin(pAng) * r * frac);
+      ctx.fillStyle = isLit ? "#b91c1c" : "#dc2626";
+      ctx.beginPath();
+      ctx.ellipse(pp.x, pp.y, 11, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  };
+
+  // Draw unlit slices first, then lifted lit slices on top
+  for (let i = 0; i < slices; i++) {
+    if (!litSet.has(i)) drawSector(i, 0, 0);
+  }
+  for (let i = 0; i < slices; i++) {
+    if (litSet.has(i)) {
+      const lift = 0.45 + Math.sin(t * 2.5 + i * 0.4) * 0.08;
+      drawSector(i, lift, 0.25);
+    }
+  }
+
+  if (label) {
+    const lblP = proj(0, 1.9, 0);
+    drawPillLabel(ctx, label, lblP.x, lblP.y, "#fef3c7", "#f59e0b");
+  }
+}
+
+function drawBarDiorama(
+  ctx: CanvasRenderingContext2D,
+  proj: Projector,
+  t: number,
+  parts: number,
+  lit: number[],
+  label?: string
+) {
+  const litSet = new Set(lit);
+  const cols = parts <= 8 ? parts : Math.ceil(parts / 2);
+  const rows = parts <= 8 ? 1 : 2;
+  const cw = Math.min(0.85, 5.2 / cols);
+  const gap = 0.1;
+  const totalW = cols * cw + (cols - 1) * gap;
+  const totalD = rows * 1.0 + (rows - 1) * gap;
+
+  const drawBlock = (idx: number) => {
+    const r = Math.floor(idx / cols);
+    const c = idx % cols;
+    const x = -totalW / 2 + cw / 2 + c * (cw + gap);
+    const z = -totalD / 2 + 0.5 + r * (1.0 + gap);
+    const isLit = litSet.has(idx);
+    const y = isLit ? 0.45 + Math.sin(t * 2.5 + idx * 0.4) * 0.06 : 0;
+    const hw = cw / 2;
+    const hd = 0.44;
+    const hh = 0.24;
+
+    const tl = proj(x - hw, y + hh, z - hd);
+    const tr = proj(x + hw, y + hh, z - hd);
+    const br = proj(x + hw, y + hh, z + hd);
+    const bl = proj(x - hw, y + hh, z + hd);
+    const fbl = proj(x - hw, y - hh, z + hd);
+    const fbr = proj(x + hw, y - hh, z + hd);
+
+    // Front face
+    ctx.fillStyle = isLit ? "#b45309" : "#3b2314";
+    ctx.beginPath();
+    ctx.moveTo(bl.x, bl.y);
+    ctx.lineTo(br.x, br.y);
+    ctx.lineTo(fbr.x, fbr.y);
+    ctx.lineTo(fbl.x, fbl.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Top face
+    ctx.fillStyle = isLit ? "#fbbf24" : "#6b3e26";
+    ctx.strokeStyle = isLit ? "#fef3c7" : "#4a2a18";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(tl.x, tl.y);
+    ctx.lineTo(tr.x, tr.y);
+    ctx.lineTo(br.x, br.y);
+    ctx.lineTo(bl.x, bl.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  for (let i = 0; i < parts; i++) if (!litSet.has(i)) drawBlock(i);
+  for (let i = 0; i < parts; i++) if (litSet.has(i)) drawBlock(i);
+
+  if (label) {
+    const lblP = proj(0, 1.6, 0);
+    drawPillLabel(ctx, label, lblP.x, lblP.y, "#fef3c7", "#f59e0b");
+  }
+}
+
+function drawLeafDiorama(
+  ctx: CanvasRenderingContext2D,
+  proj: Projector,
+  t: number,
+  show: Array<"sun" | "water" | "co2" | "o2" | "glucose">
+) {
+  const active = new Set(show);
+
+  // Sun in corner
+  if (active.has("sun")) {
+    const sp = proj(-2.7, 2.0, -0.4);
+    const grad = ctx.createRadialGradient(sp.x, sp.y, 10, sp.x, sp.y, 58);
+    grad.addColorStop(0, "#fef08a");
+    grad.addColorStop(0.5, "rgba(251, 191, 36, 0.5)");
+    grad.addColorStop(1, "rgba(251, 191, 36, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 58, 0, Math.PI * 2);
+    ctx.fill();
+    drawPillLabel(ctx, "Sunlight", sp.x, sp.y - 36, "#fef08a", "#eab308");
+  }
+
+  // Realistic 3D curved leaf projected
+  const tip = proj(2.2, 0.1, 0);
+  const base = proj(-1.8, -0.2, 0);
+  const topCtrl = proj(0.2, 1.25, -0.8);
+  const botCtrl = proj(0.2, -0.7, 1.1);
+  const stemEnd = proj(-2.8, -0.8, 0.2);
+
+  // Stem
+  ctx.strokeStyle = "#15803d";
+  ctx.lineWidth = 8;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(stemEnd.x, stemEnd.y);
+  ctx.lineTo(base.x, base.y);
+  ctx.stroke();
+
+  // Leaf blade
+  const leafGrad = ctx.createLinearGradient(base.x, base.y, tip.x, tip.y);
+  leafGrad.addColorStop(0, "#16a34a");
+  leafGrad.addColorStop(1, "#4ade80");
+  ctx.fillStyle = leafGrad;
+  ctx.strokeStyle = "#14532d";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(base.x, base.y);
+  ctx.quadraticCurveTo(topCtrl.x, topCtrl.y, tip.x, tip.y);
+  ctx.quadraticCurveTo(botCtrl.x, botCtrl.y, base.x, base.y);
+  ctx.fill();
+  ctx.stroke();
+
+  // Midrib vein
+  ctx.strokeStyle = "#bbf7d0";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(base.x, base.y);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.stroke();
+
+  if (active.has("water")) {
+    const wp = proj(-2.2, -0.6 + ((t * 0.5) % 1) * 0.5, 0.3);
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(wp.x, wp.y, 10, 0, Math.PI * 2);
+    ctx.fill();
+    drawPillLabel(ctx, "Water", wp.x, wp.y + 24, "#bae6fd", "#0284c7");
+  }
+  if (active.has("co2")) {
+    const cp = proj(-1.5, 1.1, 0.6);
+    drawPillLabel(ctx, "CO₂ →", cp.x, cp.y, "#e2e8f0", "#64748b");
+  }
+  if (active.has("o2")) {
+    const op = proj(1.9, 1.2, 0.3);
+    drawPillLabel(ctx, "→ O₂", op.x, op.y, "#6ee7b7", "#10b981");
+  }
+  if (active.has("glucose")) {
+    const gp = proj(0.1, 0.2, 0.2);
+    drawPillLabel(ctx, "Food (Glucose)", gp.x, gp.y, "#fef08a", "#f59e0b");
+  }
+}
+
+function drawLightRayDiorama(
+  ctx: CanvasRenderingContext2D,
+  proj: Projector,
+  scene: "straight" | "shadow" | "mirror"
+) {
+  const t1 = proj(-3.1, 0, 0);
+  const t2 = proj(-2.1, 0, 0);
+  ctx.strokeStyle = "#64748b";
+  ctx.lineWidth = 22;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(t1.x, t1.y);
+  ctx.lineTo(t2.x, t2.y);
+  ctx.stroke();
+
+  if (scene === "straight") {
+    const end = proj(3.0, 0, 0);
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.45)";
+    ctx.lineWidth = 28;
+    ctx.beginPath();
+    ctx.moveTo(t2.x, t2.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(t2.x, t2.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+    drawPillLabel(ctx, "Straight Light Ray →", (t2.x + end.x) / 2, t2.y - 34, "#fef08a", "#eab308");
+  } else if (scene === "shadow") {
+    const wt = proj(2.7, 1.6, 0);
+    const wb = proj(2.7, -1.6, 0);
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.moveTo(wt.x, wt.y);
+    ctx.lineTo(wb.x, wb.y);
+    ctx.stroke();
+
+    const hand = proj(0, 0, 0);
+    ctx.fillStyle = "rgba(253, 224, 71, 0.25)";
+    ctx.beginPath();
+    ctx.moveTo(t2.x, t2.y);
+    ctx.lineTo(wt.x, wt.y);
+    ctx.lineTo(wb.x, wb.y);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#020617";
+    ctx.beginPath();
+    ctx.moveTo(hand.x, hand.y - 30);
+    ctx.lineTo(wt.x, (wt.y + wb.y) / 2 - 55);
+    ctx.lineTo(wb.x, (wt.y + wb.y) / 2 + 55);
+    ctx.lineTo(hand.x, hand.y + 30);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#fb923c";
+    ctx.beginPath();
+    ctx.roundRect(hand.x - 14, hand.y - 32, 28, 64, 12);
+    ctx.fill();
+    drawPillLabel(ctx, "Hand", hand.x, hand.y - 48, "#fed7aa", "#ea580c");
+    drawPillLabel(ctx, "Shadow", wt.x - 10, (wt.y + wb.y) / 2, "#cbd5e1", "#475569");
+  } else {
+    const m1 = proj(-1.8, -1.1, 0);
+    const m2 = proj(1.8, -1.1, 0);
+    const hit = proj(0, -1.1, 0);
+    const src = proj(-2.2, 1.4, 0);
+    const dst = proj(2.2, 1.4, 0);
+
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(m1.x, m1.y);
+    ctx.lineTo(m2.x, m2.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(src.x, src.y);
+    ctx.lineTo(hit.x, hit.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.moveTo(hit.x, hit.y);
+    ctx.lineTo(dst.x, dst.y);
+    ctx.stroke();
+
+    drawPillLabel(ctx, "Mirror (Reflection)", hit.x, hit.y + 28, "#bae6fd", "#0284c7");
   }
 }
 
 // ---------------------------------------------------------------------------
 // Software 3D Canvas Renderer powered by Three.js PerspectiveCamera + Vector3.project
-// Used automatically whenever Chrome has WebGL disabled (zero console errors).
 // ---------------------------------------------------------------------------
 
 function runSoftware3D(
   container: HTMLElement,
+  spec: VisualSpec | null,
   blueprint: BuiltBlueprint
 ): () => void {
   const canvas = document.createElement("canvas");
@@ -678,7 +966,6 @@ function runSoftware3D(
   window.addEventListener("pointerup", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
 
-  // Deterministic stars
   const stars = Array.from({ length: 70 }, (_, i) => ({
     x: ((i * 73) % 100) / 100,
     y: ((i * 41) % 100) / 100,
@@ -688,19 +975,10 @@ function runSoftware3D(
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const startMs = performance.now();
   let rafId = 0;
-
   const rotEuler = new THREE.Euler();
   const rotMat = new THREE.Matrix4();
 
-  const projectPoint = (p: THREE.Vector3, w: number, h: number) => {
-    const v = p.clone().applyMatrix4(rotMat).project(camera);
-    return {
-      x: (v.x * 0.5 + 0.5) * w,
-      y: (-v.y * 0.5 + 0.5) * h,
-      z: v.z,
-      dist: p.clone().applyMatrix4(rotMat).distanceTo(camera.position),
-    };
-  };
+  const clampedSpec = spec ? clampVisualSpec(spec) : null;
 
   const drawFrame = () => {
     rafId = requestAnimationFrame(drawFrame);
@@ -713,15 +991,56 @@ function runSoftware3D(
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
 
-    const autoSpin = !dragging && blueprint.entities.every((e) => !e.orbitSpeed) ? Math.sin(t * 0.4) * 0.14 : 0;
+    const autoSpin =
+      !dragging && blueprint.entities.every((e) => !e.orbitSpeed)
+        ? Math.sin(t * 0.35) * 0.1
+        : 0;
     rotEuler.set(rotX, rotY + autoSpin, 0);
     rotMat.makeRotationFromEuler(rotEuler);
+
+    const projectPoint = (x: number, y: number, z: number) => {
+      const vec = new THREE.Vector3(x, y, z).applyMatrix4(rotMat);
+      const dist = vec.distanceTo(camera.position);
+      vec.project(camera);
+      return {
+        x: (vec.x * 0.5 + 0.5) * w,
+        y: (-vec.y * 0.5 + 0.5) * h,
+        dist,
+      };
+    };
 
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    // Starfield
+    // Specialized rich 3D dioramas for lesson visuals
+    if (clampedSpec?.type === "watercycle") {
+      drawWaterCycleDiorama(ctx, projectPoint, w, h, t, clampedSpec.stage);
+      ctx.restore();
+      return;
+    }
+    if (clampedSpec?.type === "pizza") {
+      drawPizzaDiorama(ctx, projectPoint, t, clampedSpec.slices, clampedSpec.lit, clampedSpec.label);
+      ctx.restore();
+      return;
+    }
+    if (clampedSpec?.type === "bar") {
+      drawBarDiorama(ctx, projectPoint, t, clampedSpec.parts, clampedSpec.lit, clampedSpec.label);
+      ctx.restore();
+      return;
+    }
+    if (clampedSpec?.type === "leaf") {
+      drawLeafDiorama(ctx, projectPoint, t, clampedSpec.show);
+      ctx.restore();
+      return;
+    }
+    if (clampedSpec?.type === "lightray") {
+      drawLightRayDiorama(ctx, projectPoint, clampedSpec.scene);
+      ctx.restore();
+      return;
+    }
+
+    // Starfield for space / scene3d / idle globe
     ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
     for (const st of stars) {
       ctx.beginPath();
@@ -729,58 +1048,41 @@ function runSoftware3D(
       ctx.fill();
     }
 
-    // Orbit rings
     for (const ring of blueprint.orbitRings) {
       ctx.strokeStyle = ring.dimmed ? "rgba(51,65,85,0.3)" : "rgba(148,163,184,0.38)";
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      const segs = 48;
-      for (let i = 0; i <= segs; i++) {
-        const a = (i / segs) * Math.PI * 2;
-        const pt = projectPoint(new THREE.Vector3(Math.cos(a) * ring.r, 0, Math.sin(a) * ring.r), w, h);
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const pt = projectPoint(Math.cos(a) * ring.r, 0, Math.sin(a) * ring.r);
         if (i === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
       }
       ctx.stroke();
     }
 
-    // Arrows
     for (const arr of blueprint.arrows) {
-      const p1 = projectPoint(arr.from, w, h);
-      const p2 = projectPoint(arr.to, w, h);
+      const p1 = projectPoint(arr.from.x, arr.from.y, arr.from.z);
+      const p2 = projectPoint(arr.to.x, arr.to.y, arr.to.z);
       ctx.strokeStyle = arr.color;
       ctx.lineWidth = 3.5;
-      ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
-      const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-      ctx.fillStyle = arr.color;
-      ctx.beginPath();
-      ctx.moveTo(p2.x, p2.y);
-      ctx.lineTo(p2.x - 10 * Math.cos(ang - 0.4), p2.y - 10 * Math.sin(ang - 0.4));
-      ctx.lineTo(p2.x - 10 * Math.cos(ang + 0.4), p2.y - 10 * Math.sin(ang + 0.4));
-      ctx.closePath();
-      ctx.fill();
       if (arr.label) {
-        ctx.font = "bold 12px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(arr.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 10);
+        drawPillLabel(ctx, arr.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 14, arr.color);
       }
     }
 
-    // Project & depth-sort 3D entities (painter's algorithm)
     const projected = blueprint.entities.map((ent) => {
-      const worldPos = ent.pos.clone();
+      const wp = ent.pos.clone();
       if (ent.orbitRadius && ent.orbitSpeed) {
         const ang = (ent.orbitAngle ?? 0) + t * ent.orbitSpeed;
-        worldPos.set(Math.cos(ang) * ent.orbitRadius, worldPos.y, Math.sin(ang) * ent.orbitRadius);
+        wp.set(Math.cos(ang) * ent.orbitRadius, wp.y, Math.sin(ang) * ent.orbitRadius);
       }
-      if (ent.bob) {
-        worldPos.y += Math.sin(t * 2.4 + (ent.bobPhase ?? 0)) * 0.12;
-      }
-      const p = projectPoint(worldPos, w, h);
+      if (ent.bob) wp.y += Math.sin(t * 2.4 + (ent.bobPhase ?? 0)) * 0.12;
+      const p = projectPoint(wp.x, wp.y, wp.z);
       const pxPerUnit = (h * 0.85) / Math.max(1, p.dist);
       return { ent, p, pxR: ent.radius * pxPerUnit };
     });
@@ -801,101 +1103,47 @@ function runSoftware3D(
         ctx.fill();
       }
 
-      if (ent.kind === "box") {
-        const bw = Math.max(12, pxR * 1.65);
-        const bh = Math.max(10, pxR * 0.9);
-        const g = ctx.createLinearGradient(p.x - bw / 2, p.y - bh / 2, p.x + bw / 2, p.y + bh / 2);
-        g.addColorStop(0, ent.color);
-        g.addColorStop(1, "#0f172a");
-        ctx.fillStyle = g;
-        ctx.strokeStyle = "rgba(255,255,255,0.25)";
-        ctx.lineWidth = 1.5;
+      const r = Math.max(6, pxR);
+      const grad = ctx.createRadialGradient(p.x - r * 0.32, p.y - r * 0.32, r * 0.1, p.x, p.y, r);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.28, ent.color);
+      grad.addColorStop(1, "#090d16");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (ent.texture === "earth") {
+        ctx.fillStyle = "rgba(34, 197, 94, 0.72)";
         ctx.beginPath();
-        ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 6);
+        ctx.ellipse(p.x - r * 0.2, p.y - r * 0.1, r * 0.32, r * 0.22, 0.4, 0, Math.PI * 2);
         ctx.fill();
+      } else if (ent.texture === "banded") {
+        ctx.strokeStyle = "rgba(255, 237, 213, 0.45)";
+        ctx.lineWidth = Math.max(1.5, r * 0.12);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (ent.kind === "cone") {
-        ctx.fillStyle = ent.color;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y - pxR * 1.1);
-        ctx.lineTo(p.x - pxR, p.y + pxR * 0.8);
-        ctx.lineTo(p.x + pxR, p.y + pxR * 0.8);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        // 3D-shaded sphere / cylinder
-        const r = Math.max(6, pxR);
-        const grad = ctx.createRadialGradient(
-          p.x - r * 0.32,
-          p.y - r * 0.32,
-          r * 0.1,
-          p.x,
-          p.y,
-          r
-        );
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.28, ent.color);
-        grad.addColorStop(1, "#090d16");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        ctx.fill();
+      }
 
-        if (ent.texture === "earth") {
-          ctx.fillStyle = "rgba(34, 197, 94, 0.72)";
-          ctx.beginPath();
-          ctx.ellipse(p.x - r * 0.2, p.y - r * 0.1, r * 0.32, r * 0.22, 0.4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.ellipse(p.x + r * 0.28, p.y + r * 0.18, r * 0.22, r * 0.16, -0.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (ent.texture === "banded") {
-          ctx.strokeStyle = "rgba(255, 237, 213, 0.45)";
-          ctx.lineWidth = Math.max(1.5, r * 0.12);
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (ent.texture === "pizza") {
-          ctx.strokeStyle = "#b45309";
-          ctx.lineWidth = Math.max(2, r * 0.14);
-          ctx.stroke();
-        }
-
-        if (ent.ringColor) {
-          ctx.strokeStyle = ent.ringColor;
-          ctx.lineWidth = Math.max(2.5, r * 0.22);
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, r * 1.85, r * 0.48, -0.25, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+      if (ent.ringColor) {
+        ctx.strokeStyle = ent.ringColor;
+        ctx.lineWidth = Math.max(2.5, r * 0.22);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, r * 1.85, r * 0.48, -0.25, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
       if (ent.label) {
         ctx.globalAlpha = 1;
-        ctx.font = "bold 12px system-ui, sans-serif";
-        const tw = ctx.measureText(ent.label).width + 14;
-        const ly = p.y - Math.max(10, pxR) - 14;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.beginPath();
-        ctx.roundRect(p.x - tw / 2, ly - 11, tw, 20, 8);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.fillStyle = "#fef3c7";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(ent.label, p.x, ly - 1);
+        drawPillLabel(ctx, ent.label, p.x, p.y - Math.max(12, pxR) - 16);
       }
 
       ctx.restore();
     }
 
     if (blueprint.title) {
-      ctx.font = "bold 16px system-ui, sans-serif";
-      ctx.fillStyle = "#fef3c7";
-      ctx.textAlign = "center";
-      ctx.fillText(blueprint.title, w / 2, 26);
+      drawPillLabel(ctx, blueprint.title, w / 2, 24);
     }
 
     ctx.restore();
@@ -914,7 +1162,7 @@ function runSoftware3D(
 }
 
 // ---------------------------------------------------------------------------
-// Main Component (WebGL first, seamless Three.js Software-3D fallback)
+// Main Component (WebGL first, seamless Three.js Software-3D Diorama fallback)
 // ---------------------------------------------------------------------------
 
 export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
@@ -926,10 +1174,10 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
 
     const blueprint = specToBlueprint(spec);
 
-    // If WebGL is disabled in browser, use Three.js PerspectiveCamera + Vector3.project()
-    // Software 3D renderer directly — no console errors, full 3D drag/zoom intact!
-    if (!hasWebGL()) {
-      return runSoftware3D(container, blueprint);
+    // If WebGL is disabled in Chrome, or for rich landscape dioramas, render via
+    // Three.js PerspectiveCamera + Software 3D Canvas cleanly without errors.
+    if (!hasWebGL() || blueprint.entities.length === 0) {
+      return runSoftware3D(container, spec, blueprint);
     }
 
     let renderer: THREE.WebGLRenderer;
@@ -937,7 +1185,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       onFallback?.();
-      return runSoftware3D(container, blueprint);
+      return runSoftware3D(container, spec, blueprint);
     }
 
     const width = Math.max(240, container.clientWidth);
@@ -958,7 +1206,6 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     scene.add(dirLight);
     scene.add(new THREE.PointLight(0xfffbeb, 2.2, 24));
 
-    // Stars
     const starPositions = new Float32Array(160 * 3);
     for (let i = 0; i < 160; i++) {
       starPositions[i * 3] = (Math.random() - 0.5) * 28;
@@ -968,16 +1215,12 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
     scene.add(
-      new THREE.Points(
-        starGeo,
-        new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.08 })
-      )
+      new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.08 }))
     );
 
     const root = new THREE.Group();
     scene.add(root);
 
-    // Rings
     for (const r of blueprint.orbitRings) {
       const ringMesh = new THREE.Mesh(
         new THREE.TorusGeometry(r.r, 0.016, 8, 72),
@@ -1067,15 +1310,9 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       const dir = new THREE.Vector3().subVectors(arr.to, arr.from);
       const len = dir.length();
       if (len > 0.05) {
-        const arrow = new THREE.ArrowHelper(
-          dir.clone().normalize(),
-          arr.from,
-          len,
-          arr.color,
-          0.35,
-          0.2
+        root.add(
+          new THREE.ArrowHelper(dir.clone().normalize(), arr.from, len, arr.color, 0.35, 0.2)
         );
-        root.add(arrow);
       }
       if (arr.label) {
         const sp = makeTextSprite(arr.label, arr.color);
@@ -1090,7 +1327,6 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       root.add(titleSp);
     }
 
-    // Pointer orbit
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
