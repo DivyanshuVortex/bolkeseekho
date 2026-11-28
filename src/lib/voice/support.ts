@@ -16,7 +16,7 @@ const VOICE_PREFS: Record<Lang, string[]> = {
  * Chrome fires voiceschanged asynchronously; we need to wait for it.
  * Times out after 1.5 s and returns whatever voices are available.
  */
-function waitForVoices(timeoutMs = 1500): Promise<SpeechSynthesisVoice[]> {
+function waitForVoices(timeoutMs = 600): Promise<SpeechSynthesisVoice[]> {
   return new Promise((resolve) => {
     const voices = speechSynthesis.getVoices();
     if (voices.length > 0) {

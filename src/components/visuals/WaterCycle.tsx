@@ -71,3 +71,4 @@ export function WaterCycle({ stage }: WaterCycleProps) {
     </svg>
   );
 }
+

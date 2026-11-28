@@ -40,3 +40,4 @@ export async function generateJson(opts: {
     throw new LlmError("invalid_output", "Model output was not valid JSON");
   }
 }
+

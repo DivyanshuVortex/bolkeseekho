@@ -72,3 +72,4 @@ export function getClientIp(req: Request): string {
   if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
   return req.headers.get("x-real-ip")?.trim() || "local";
 }
+

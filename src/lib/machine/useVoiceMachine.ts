@@ -27,7 +27,6 @@ import type { Lang } from "@/lib/types";
 export function useVoiceMachine() {
   const [state, rawDispatch] = useReducer(voiceReducer, undefined, createInitialState);
   const cleanupRef = useRef<Array<() => void>>([]);
-  const bootedRef = useRef(false);
 
   const runCleanup = useCallback(() => {
     for (const fn of cleanupRef.current) {
@@ -59,11 +58,8 @@ export function useVoiceMachine() {
     rawDispatch(event);
   }, []);
 
-  // Boot once on mount
+  // Boot once on mount (Strict-Mode safe: cleanup cancels Mount 1 so Mount 2 completes)
   useEffect(() => {
-    if (bootedRef.current) return;
-    bootedRef.current = true;
-
     let cancelled = false;
     (async () => {
       const saved = loadLang();
@@ -71,11 +67,15 @@ export function useVoiceMachine() {
         saved === "hi" || saved === "hinglish" || saved === "en" ? saved : null;
       const bootLang: Lang = savedLang ?? "hi";
 
+      const healthAbort = new AbortController();
+      const healthTimer = setTimeout(() => healthAbort.abort(), 2500);
+
       const [caps, healthRes] = await Promise.all([
         detectCapabilities(bootLang),
-        fetch("/api/health")
+        fetch("/api/health", { signal: healthAbort.signal })
           .then((r) => r.json())
-          .catch(() => ({ ok: true, ai: false })),
+          .catch(() => ({ ok: true, ai: false }))
+          .finally(() => clearTimeout(healthTimer)),
       ]);
 
       if (cancelled) return;

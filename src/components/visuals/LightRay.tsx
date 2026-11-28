@@ -106,3 +106,4 @@ export function LightRay({ scene }: LightRayProps) {
     </svg>
   );
 }
+

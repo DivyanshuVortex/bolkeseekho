@@ -818,7 +818,7 @@ export function voiceReducer(
   }
 
   if (event.type === "SELECT_LANG") {
-    if (phase === "LANG_SELECT") {
+    if (phase === "LANG_SELECT" || phase === "BOOT") {
       const s = next(
         state,
         phase,
