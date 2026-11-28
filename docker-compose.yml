@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_DAILY_CAP=${LLM_DAILY_CAP:-500}
+    restart: unless-stopped
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:3000/api/health || exit 1
+      interval: 10s
+      timeout: 3s
+      retries: 5

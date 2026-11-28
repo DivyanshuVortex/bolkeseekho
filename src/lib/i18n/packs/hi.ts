@@ -1,0 +1,126 @@
+// BolKeSeekho — Hindi (Devanagari) language pack
+import type { Strings } from "@/lib/i18n/strings";
+
+export const hi: Strings = {
+  greeting: {
+    hi: "नमस्ते, आज क्या सीखना है?",
+    roman: "Namaste, aaj kya seekhna hai?",
+    en: "Hello, what would you like to learn today?",
+  },
+  confirmStruggling: {
+    hi: "अच्छा, तुम्हें {topic} में दिक्कत हो रही है, सही?",
+    roman: "Achha, tumhe {topic} mein dikkat ho rahi hai, sahi?",
+    en: "Okay, you are finding {topic} difficult, right?",
+  },
+  confirmCurious: {
+    hi: "अच्छा, तुम {topic} के बारे में जानना चाहते हो, सही?",
+    roman: "Achha, tum {topic} ke baare mein jaanna chahte ho, sahi?",
+    en: "Okay, you want to learn about {topic}, right?",
+  },
+  confirmNo: {
+    hi: "कोई बात नहीं, फिर से बोलो",
+    roman: "Koi baat nahi, phir se bolo",
+    en: "No problem, please say it again.",
+  },
+  notHeard: {
+    hi: "मुझे ठीक से सुनाई नहीं दिया, थोड़ा पास आके बोलो",
+    roman: "Mujhe theek se sunayi nahi diya, thoda paas aake bolo",
+    en: "I could not hear you properly, please come a little closer.",
+  },
+  thinkingPause: {
+    hi: "कोई बात नहीं, सोचने दो, हिंट चाहिए?",
+    roman: "Koi baat nahi, sochne do, hint chahiye?",
+    en: "No problem, take your time. Do you want a hint?",
+  },
+  wrongReteach: {
+    hi: "अच्छा try, चलो एक और तरीके से देखते हैं",
+    roman: "Achha try, chalo ek aur tarike se dekhte hain",
+    en: "Good try! Let us look at it another way.",
+  },
+  correct: [
+    {
+      hi: "शाबाश! बिल्कुल सही!",
+      roman: "Shabaash! Bilkul sahi!",
+      en: "Well done! That is correct!",
+    },
+    {
+      hi: "बहुत बढ़िया! एकदम सही!",
+      roman: "Bahut badhiya! Ekdam sahi!",
+      en: "Excellent! Absolutely right!",
+    },
+    {
+      hi: "वाह! तुमने सही जवाब दिया!",
+      roman: "Wah! Tumne sahi jawab diya!",
+      en: "Wonderful! You got it right!",
+    },
+  ],
+  retry: [
+    {
+      hi: "अच्छा try, चलो एक और तरीके से देखते हैं",
+      roman: "Achha try, chalo ek aur tarike se dekhte hain",
+      en: "Good try! Let us look at it another way.",
+    },
+    {
+      hi: "कोशिश अच्छी थी! चलो दूसरे तरीके से समझते हैं",
+      roman: "Koshish achhi thi! Chalo doosre tarike se samajhte hain",
+      en: "Nice try! Let us understand it differently.",
+    },
+    {
+      hi: "बढ़िया कोशिश! एक और तरीके से देखो",
+      roman: "Badhiya koshish! Ek aur tarike se dekho",
+      en: "Great effort! Let us try a different approach.",
+    },
+  ],
+  offerAfterCorrect: {
+    hi: "अब थोड़ा मुश्किल सवाल करें, या नया टॉपिक?",
+    roman: "Ab thoda mushkil sawal try karein, ya naya topic?",
+    en: "Shall we try a slightly harder question, or a new topic?",
+  },
+  gracefulExit: {
+    hi: "कोई बात नहीं, यह थोड़ा मुश्किल है। चलो धीरे-धीरे चलते हैं, या बाद में वापस आते हैं।",
+    roman:
+      "Koi baat nahi, yeh thoda mushkil hai. Chalo dheere dheere chalte hain, ya baad mein wapas aate hain.",
+    en: "That is okay, this one is a bit tricky. We can go slower, or come back later.",
+  },
+  offTopicSteer: {
+    hi: "यह पढ़ाई वाली बात नहीं लग रही। चलो, कुछ सीखते हैं!",
+    roman: "Yeh padhai wali baat nahi lag rahi. Chalo, kuch seekhte hain!",
+    en: "That does not sound like schoolwork. Let us learn something!",
+  },
+  buildingLesson: {
+    hi: "एक मिनट, लेसन तैयार करते हैं।",
+    roman: "Ek minute, lesson taiyaar karte hain.",
+    en: "One moment, getting your lesson ready.",
+  },
+  pictureFallback: {
+    hi: "चलो, तस्वीर पर दबाओ।",
+    roman: "Chalo, tasveer par dabao.",
+    en: "Okay, just tap a picture.",
+  },
+  micPermissionDenied: {
+    hi: "माइक की अनुमति बंद है। एड्रेस बार के पास माइक या ताले का निशान दबाओ, Allow चुनो, फिर पेज दोबारा खोलो।",
+    roman:
+      "Mic ki permission band hai. Address bar ke paas mic ya taale ka nishaan dabao, Allow chuno, phir page dobara kholo.",
+    en: "The microphone is blocked. Tap the mic or lock icon near the address bar, choose Allow, then reload the page.",
+  },
+  unsupportedBrowser: {
+    hi: "यह ऐप Chrome में चलता है। Chrome खोलो।",
+    roman: "Yeh app Chrome mein chalta hai. Chrome kholo.",
+    en: "This app works in Chrome. Please open Chrome.",
+  },
+  checkInternet: {
+    hi: "इंटरनेट चेक करो और फिर से कोशिश करो।",
+    roman: "Internet check karo aur phir se koshish karo.",
+    en: "Please check your internet and try again.",
+  },
+  soundUnavailable: {
+    hi: "इस डिवाइस पर आवाज़ उपलब्ध नहीं है।",
+    roman: "Is device par awaaz uplabdh nahi hai.",
+    en: "Sound is not available on this device.",
+  },
+  haaYaNahi: {
+    hi: "हाँ या नहीं?",
+    roman: "Haan ya nahi?",
+    en: "Yes or no?",
+  },
+};

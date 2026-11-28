@@ -1,0 +1,52 @@
+// BolKeSeekho — string keys and the Strings type
+// All user-facing copy lives here. Never put strings inline in components.
+
+import type { Lang, Line } from "@/lib/types";
+
+export interface Strings {
+  greeting: Line;
+  confirmStruggling: Line; // {topic} placeholder
+  confirmCurious: Line; // {topic} placeholder
+  confirmNo: Line;
+  notHeard: Line;
+  thinkingPause: Line;
+  wrongReteach: Line;
+  correct: Line[];   // rotate 3 variants
+  retry: Line[];     // rotate 3 variants
+  offerAfterCorrect: Line;
+  gracefulExit: Line;
+  offTopicSteer: Line;
+  buildingLesson: Line;
+  pictureFallback: Line;
+  micPermissionDenied: Line;
+  unsupportedBrowser: Line;
+  checkInternet: Line;
+  soundUnavailable: Line;
+  haaYaNahi: Line;
+}
+
+/** Fill {topic} placeholder. */
+export function fmt(template: string, vars: Record<string, string>): string {
+  return Object.entries(vars).reduce(
+    (s, [k, v]) => s.replace(new RegExp(`\\{${k}\\}`, "g"), v),
+    template
+  );
+}
+
+/** Rotate through an array of variants using a simple counter. */
+export function rotate<T>(arr: T[], n: number): T {
+  return arr[n % arr.length]!;
+}
+
+/** Get display text from a Line for the given language. */
+export function showLine(line: Line, lang: Lang): string {
+  if (lang === "hi") return line.hi ?? line.roman ?? line.en ?? "";
+  if (lang === "hinglish") return line.roman ?? line.hi ?? line.en ?? "";
+  return line.en ?? line.roman ?? line.hi ?? "";
+}
+
+/** Get speech text from a Line for the given language. */
+export function sayLine(line: Line, lang: Lang): string {
+  if (lang === "en") return line.en ?? line.hi ?? "";
+  return line.hi ?? line.en ?? "";
+}
