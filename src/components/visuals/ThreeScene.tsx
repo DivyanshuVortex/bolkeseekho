@@ -618,12 +618,32 @@ function buildIdleGlobe(
   orbiters.push({ pivot: earth as unknown as THREE.Group, speed: 0.25 });
 }
 
+function hasWebGL(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(
+      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+        canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
+        canvas.getContext("experimental-webgl")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    // Probe WebGL silently first so THREE.WebGLRenderer never logs console.error
+    // when Chrome has WebGL disabled (which triggers the Next.js error overlay).
+    if (!hasWebGL()) {
+      onFallback?.();
+      return;
+    }
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -813,3 +833,4 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     />
   );
 }
+
