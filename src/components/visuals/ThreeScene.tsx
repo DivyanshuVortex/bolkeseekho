@@ -1084,12 +1084,12 @@ function runSoftware3D(
       if (ent.bob) wp.y += Math.sin(t * 2.4 + (ent.bobPhase ?? 0)) * 0.12;
       const p = projectPoint(wp.x, wp.y, wp.z);
       const pxPerUnit = (h * 0.85) / Math.max(1, p.dist);
-      return { ent, p, pxR: ent.radius * pxPerUnit };
+      return { ent, p, pxR: ent.radius * pxPerUnit, pxPerUnit };
     });
 
     projected.sort((a, b) => b.p.dist - a.p.dist);
 
-    for (const { ent, p, pxR } of projected) {
+    for (const { ent, p, pxR, pxPerUnit } of projected) {
       ctx.save();
       ctx.globalAlpha = ent.dimmed ? 0.28 : 1;
 
@@ -1104,26 +1104,65 @@ function runSoftware3D(
       }
 
       const r = Math.max(6, pxR);
-      const grad = ctx.createRadialGradient(p.x - r * 0.32, p.y - r * 0.32, r * 0.1, p.x, p.y, r);
-      grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(0.28, ent.color);
-      grad.addColorStop(1, "#090d16");
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (ent.texture === "earth") {
-        ctx.fillStyle = "rgba(34, 197, 94, 0.72)";
+      if (ent.kind === "box") {
+        const bw = Math.max(18, ent.scale[0] * pxPerUnit);
+        const bh = Math.max(18, ent.scale[1] * pxPerUnit);
+        const bg = ctx.createLinearGradient(p.x - bw / 2, p.y - bh / 2, p.x + bw / 2, p.y + bh / 2);
+        bg.addColorStop(0, ent.color);
+        bg.addColorStop(1, "#0f172a");
+        ctx.fillStyle = bg;
+        ctx.strokeStyle = "rgba(255,255,255,0.35)";
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(p.x - r * 0.2, p.y - r * 0.1, r * 0.32, r * 0.22, 0.4, 0, Math.PI * 2);
+        ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 8);
         ctx.fill();
-      } else if (ent.texture === "banded") {
-        ctx.strokeStyle = "rgba(255, 237, 213, 0.45)";
-        ctx.lineWidth = Math.max(1.5, r * 0.12);
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (ent.kind === "cylinder") {
+        const cw = Math.max(14, ent.radius * 2 * ent.scale[0] * pxPerUnit);
+        const ch = Math.max(22, ent.scale[1] * pxPerUnit * 1.4);
+        const cg = ctx.createLinearGradient(p.x - cw / 2, p.y, p.x + cw / 2, p.y);
+        cg.addColorStop(0, "#1e293b");
+        cg.addColorStop(0.35, ent.color);
+        cg.addColorStop(1, "#0f172a");
+        ctx.fillStyle = cg;
+        ctx.strokeStyle = "rgba(255,255,255,0.28)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(p.x - cw / 2, p.y - ch / 2, cw, ch, 6);
+        ctx.fill();
+        ctx.stroke();
+      } else if (ent.kind === "cone") {
+        const cr = Math.max(16, pxR * ent.scale[0]);
+        const ch = Math.max(24, pxR * ent.scale[1] * 1.6);
+        ctx.fillStyle = ent.color;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - ch / 2);
+        ctx.lineTo(p.x - cr, p.y + ch / 2);
+        ctx.lineTo(p.x + cr, p.y + ch / 2);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const grad = ctx.createRadialGradient(p.x - r * 0.32, p.y - r * 0.32, r * 0.1, p.x, p.y, r);
+        grad.addColorStop(0, "#ffffff");
+        grad.addColorStop(0.28, ent.color);
+        grad.addColorStop(1, "#090d16");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (ent.texture === "earth") {
+          ctx.fillStyle = "rgba(34, 197, 94, 0.72)";
+          ctx.beginPath();
+          ctx.ellipse(p.x - r * 0.2, p.y - r * 0.1, r * 0.32, r * 0.22, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.texture === "banded") {
+          ctx.strokeStyle = "rgba(255, 237, 213, 0.45)";
+          ctx.lineWidth = Math.max(1.5, r * 0.12);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
 
       if (ent.ringColor) {
