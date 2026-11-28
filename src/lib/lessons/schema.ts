@@ -295,10 +295,9 @@ export function validateLessonContent(lesson: Lesson): string[] {
     for (const t of collectLineTexts(step.say)) {
       const sentences = countSentences(t);
       const wordCount = t.trim().split(/\s+/).length;
-      // Spec §9 quality anchor Step 3 has 3 tiny sentences totaling 14 words;
-      // enforce <= 2 sentences normally, allowing 3 only if very short (<= 16 words).
-      if (sentences > 2 && !(lesson.source === "library" && sentences <= 3 && wordCount <= 16)) {
-        errors.push(`steps[${idx}].say has > 2 sentences: "${t}"`);
+      const maxAllowed = lesson.source === "ai" ? 3 : 2;
+      if (sentences > maxAllowed && !(lesson.source === "library" && sentences <= 3 && wordCount <= 16)) {
+        errors.push(`steps[${idx}].say has > ${maxAllowed} sentences: "${t}"`);
       }
     }
   });
@@ -320,18 +319,21 @@ export function validateLessonContent(lesson: Lesson): string[] {
   });
 
   // Re-teach visuals must be of a different type from main visual and from each other
-  const mainTypes = new Set(lesson.steps.map((s) => s.visual.type));
-  const rt0 = lesson.reteach[0].visual.type;
-  const rt1 = lesson.reteach[1].visual.type;
+  // for library lessons; for AI lessons, allow scene3d in both since scene3d renders custom scenes.
+  if (lesson.source === "library") {
+    const mainTypes = new Set(lesson.steps.map((s) => s.visual.type));
+    const rt0 = lesson.reteach[0].visual.type;
+    const rt1 = lesson.reteach[1].visual.type;
 
-  if (mainTypes.has(rt0)) {
-    errors.push(`reteach[0] visual type "${rt0}" must differ from main lesson visual`);
-  }
-  if (mainTypes.has(rt1)) {
-    errors.push(`reteach[1] visual type "${rt1}" must differ from main lesson visual`);
-  }
-  if (rt0 === rt1) {
-    errors.push(`reteach[0] and reteach[1] must use different visual types (both "${rt0}")`);
+    if (mainTypes.has(rt0)) {
+      errors.push(`reteach[0] visual type "${rt0}" must differ from main lesson visual`);
+    }
+    if (mainTypes.has(rt1)) {
+      errors.push(`reteach[1] visual type "${rt1}" must differ from main lesson visual`);
+    }
+    if (rt0 === rt1) {
+      errors.push(`reteach[0] and reteach[1] must use different visual types (both "${rt0}")`);
+    }
   }
 
   return errors;

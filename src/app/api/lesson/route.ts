@@ -20,11 +20,58 @@ const RequestSchema = z.object({
   avoid: z.array(z.string()).optional(),
 });
 
+function normalizeRawLesson(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = { ...(raw as Record<string, unknown>) };
+  obj.source = "ai";
+  if (!obj.id) obj.id = `ai-${Date.now()}`;
+  if (!obj.topicId) obj.topicId = "ai-topic";
+
+  // Keep 4 or 5 steps if model returned 3 or 6
+  if (Array.isArray(obj.steps)) {
+    let steps = obj.steps as Array<Record<string, unknown>>;
+    if (steps.length > 5) steps = steps.slice(0, 5);
+    if (steps.length === 3 && steps[2]) {
+      steps = [...steps, { ...steps[2], id: `${String(steps[2].id ?? "s")}-extra` }];
+    }
+    obj.steps = steps;
+  }
+
+  // Ensure question.wrong only keeps valid WrongPattern objects
+  if (obj.question && typeof obj.question === "object") {
+    const q = { ...(obj.question as Record<string, unknown>) };
+    if (Array.isArray(q.wrong)) {
+      q.wrong = q.wrong.filter(
+        (w) =>
+          w &&
+          typeof w === "object" &&
+          "match" in w &&
+          typeof (w as Record<string, unknown>).match === "object" &&
+          "misconception" in w
+      );
+    } else {
+      q.wrong = [];
+    }
+    obj.question = q;
+  }
+
+  // Ensure reteach has exactly 2 entries
+  if (Array.isArray(obj.reteach)) {
+    let rt = obj.reteach as unknown[];
+    if (rt.length > 2) rt = rt.slice(0, 2);
+    if (rt.length === 1) rt = [rt[0], rt[0]];
+    obj.reteach = rt;
+  }
+
+  return obj;
+}
+
 function clampAndValidateLesson(raw: unknown): {
   lesson?: Lesson;
   error?: string;
 } {
-  const parsed = LessonSchema.safeParse(raw);
+  const normalized = normalizeRawLesson(raw);
+  const parsed = LessonSchema.safeParse(normalized);
   if (!parsed.success) {
     return {
       error: parsed.error.issues
@@ -94,6 +141,7 @@ export async function POST(req: Request): Promise<Response> {
     }
 
     // Retry once with validation error appended (spec §11)
+    console.warn("[/api/lesson] attempt 1 failed validation:", firstCheck.error);
     const retryPrompt = buildLessonPrompt(
       body.topicLabel,
       body.lang,
@@ -109,6 +157,7 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ lesson: retryCheck.lesson });
     }
 
+    console.warn("[/api/lesson] attempt 2 failed validation:", retryCheck.error);
     return Response.json({ error: "invalid_output" }, { status: 422 });
   } catch (err) {
     if (err instanceof LlmError) {

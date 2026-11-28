@@ -71,7 +71,7 @@ export async function callProvider(opts: {
           contents: [{ role: "user", parts: [{ text: opts.user }] }],
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: 1500,
+            maxOutputTokens: 3500,
           },
         }),
       });
