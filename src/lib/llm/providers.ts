@@ -39,7 +39,7 @@ export function readProviderConfig(): ProviderConfig {
       ? envModel
       : provider === "anthropic"
       ? "claude-haiku-4-5"
-      : "gemini-2.5-flash";
+      : "gemini-3.5-flash-lite";
 
   return { provider, apiKey, model };
 }
@@ -55,20 +55,16 @@ export async function callProvider(opts: {
 
   try {
     if (opts.config.provider === "gemini") {
-      // Vertex AI Express Mode keys start with "AQ." and use aiplatform.googleapis.com
-      const isVertexExpress = opts.config.apiKey.startsWith("AQ.");
-      const base = isVertexExpress
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(
-            opts.config.model
-          )}:generateContent`
-        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-            opts.config.model
-          )}:generateContent`;
-      const url = `${base}?key=${encodeURIComponent(opts.config.apiKey)}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        opts.config.model
+      )}:generateContent`;
 
       const resp = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": opts.config.apiKey,
+        },
         signal: controller.signal,
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: opts.system }] },
