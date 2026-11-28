@@ -16,6 +16,33 @@ export const LineSchema = z.object({
   { message: "Line must have at least one rendering" }
 );
 
+const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+
+export const Scene3DObjectSchema = z.object({
+  id: z.string().min(1),
+  shape: z.enum(["sphere", "box", "cylinder", "cone", "torus"]),
+  position: Vec3Schema,
+  radius: z.number().min(0.1).max(3).optional(),
+  scale: Vec3Schema.optional(),
+  color: z.string().min(1),
+  texture: z
+    .enum(["solid", "earth", "sun", "banded", "pizza", "chocolate", "leaf", "water", "glow"])
+    .optional(),
+  ringColor: z.string().optional(),
+  label: z.string().max(40).optional(),
+  spin: z.number().min(-5).max(5).optional(),
+  bob: z.boolean().optional(),
+  orbitRadius: z.number().min(0).max(6).optional(),
+  orbitSpeed: z.number().min(-3).max(3).optional(),
+});
+
+export const Scene3DArrowSchema = z.object({
+  from: Vec3Schema,
+  to: Vec3Schema,
+  color: z.string().optional(),
+  label: z.string().max(40).optional(),
+});
+
 export const VisualSpecSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("pizza"),
@@ -57,6 +84,12 @@ export const VisualSpecSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("watercycle"),
     stage: z.enum(["evaporation", "condensation", "rain", "all"]),
+  }),
+  z.object({
+    type: z.literal("scene3d"),
+    title: z.string().max(60).optional(),
+    objects: z.array(Scene3DObjectSchema).min(1).max(16),
+    arrows: z.array(Scene3DArrowSchema).max(8).optional(),
   }),
 ]);
 
@@ -131,6 +164,19 @@ function clampInt(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
+function clampNum(val: number, min: number, max: number): number {
+  if (!Number.isFinite(val)) return min;
+  return Math.max(min, Math.min(max, val));
+}
+
+function clampVec3(v: [number, number, number], limit = 6): [number, number, number] {
+  return [
+    clampNum(v[0], -limit, limit),
+    clampNum(v[1], -limit, limit),
+    clampNum(v[2], -limit, limit),
+  ];
+}
+
 export function clampVisualSpec(spec: VisualSpec): VisualSpec {
   switch (spec.type) {
     case "pizza": {
@@ -158,6 +204,24 @@ export function clampVisualSpec(spec: VisualSpec): VisualSpec {
         ...spec,
         pieces: clampInt(spec.pieces, 1, 12),
         people: clampInt(spec.people, 1, 8),
+      };
+    }
+    case "scene3d": {
+      return {
+        ...spec,
+        objects: spec.objects.slice(0, 16).map((o) => ({
+          ...o,
+          position: clampVec3(o.position, 6),
+          radius: o.radius !== undefined ? clampNum(o.radius, 0.1, 2.5) : undefined,
+          scale: o.scale ? clampVec3(o.scale, 4) : undefined,
+          orbitRadius:
+            o.orbitRadius !== undefined ? clampNum(o.orbitRadius, 0, 5.5) : undefined,
+        })),
+        arrows: spec.arrows?.slice(0, 8).map((a) => ({
+          ...a,
+          from: clampVec3(a.from, 6),
+          to: clampVec3(a.to, 6),
+        })),
       };
     }
     default:

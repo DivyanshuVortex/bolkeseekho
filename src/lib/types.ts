@@ -40,6 +40,29 @@ export function say(line: Line, lang: Lang): string {
 // Visuals
 // ---------------------------------------------------------------------------
 
+export interface Scene3DObject {
+  id: string;
+  shape: "sphere" | "box" | "cylinder" | "cone" | "torus";
+  position: [number, number, number];
+  radius?: number;
+  scale?: [number, number, number];
+  color: string;
+  texture?: "solid" | "earth" | "sun" | "banded" | "pizza" | "chocolate" | "leaf" | "water" | "glow";
+  ringColor?: string;
+  label?: string;
+  spin?: number;
+  bob?: boolean;
+  orbitRadius?: number;
+  orbitSpeed?: number;
+}
+
+export interface Scene3DArrow {
+  from: [number, number, number];
+  to: [number, number, number];
+  color?: string;
+  label?: string;
+}
+
 export type VisualSpec =
   | { type: "pizza"; slices: number; lit: number[]; label?: string; pulseParts?: boolean }
   | { type: "bar"; parts: number; lit: number[]; label?: string }
@@ -54,6 +77,12 @@ export type VisualSpec =
   | {
       type: "watercycle";
       stage: "evaporation" | "condensation" | "rain" | "all";
+    }
+  | {
+      type: "scene3d";
+      title?: string;
+      objects: Scene3DObject[];
+      arrows?: Scene3DArrow[];
     };
 
 // ---------------------------------------------------------------------------

@@ -117,12 +117,10 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   const [showLangPicker, setShowLangPicker] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [renderMode, setRenderMode] = useState<"3d" | "2d">("3d");
-  const [webglDisabled, setWebglDisabled] = useState(false);
   const [askInput, setAskInput] = useState("");
 
   const handleWebglFallback = useCallback(() => {
-    setWebglDisabled(true);
-    setRenderMode("2d");
+    // ThreeScene switches internally to Three.js Software 3D Canvas; keep 3D active!
   }, []);
 
   const lang = ctx.activeLang;
@@ -226,28 +224,26 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          {/* 3D / 2D SVG Toggle (hidden/disabled if browser has WebGL disabled) */}
-          {!webglDisabled && (
-            <button
-              type="button"
-              onClick={() => setRenderMode((m) => (m === "3d" ? "2d" : "3d"))}
-              aria-label="Toggle 3D or 2D visuals"
-              style={{
-                background: renderMode === "3d" ? "#312e81" : "var(--color-surface)",
-                border: `1px solid ${renderMode === "3d" ? "#6366f1" : "#475569"}`,
-                borderRadius: "999px",
-                color: "#e0e7ff",
-                fontSize: "0.8rem",
-                fontWeight: 700,
-                padding: "0.3rem 0.7rem",
-                cursor: "pointer",
-                minHeight: "36px",
-                touchAction: "manipulation",
-              }}
-            >
-              {renderMode === "3d" ? "🧊 3D" : "📐 2D"}
-            </button>
-          )}
+          {/* 3D / 2D SVG Toggle */}
+          <button
+            type="button"
+            onClick={() => setRenderMode((m) => (m === "3d" ? "2d" : "3d"))}
+            aria-label="Toggle 3D or 2D visuals"
+            style={{
+              background: renderMode === "3d" ? "#312e81" : "var(--color-surface)",
+              border: `1px solid ${renderMode === "3d" ? "#6366f1" : "#475569"}`,
+              borderRadius: "999px",
+              color: "#e0e7ff",
+              fontSize: "0.8rem",
+              fontWeight: 700,
+              padding: "0.3rem 0.7rem",
+              cursor: "pointer",
+              minHeight: "36px",
+              touchAction: "manipulation",
+            }}
+          >
+            {renderMode === "3d" ? "🧊 3D" : "📐 2D"}
+          </button>
 
           <button
             type="button"

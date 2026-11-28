@@ -53,6 +53,8 @@ export function renderVisual(rawSpec: VisualSpec, stepKey?: string): React.React
         return <Leaf show={spec.show} />;
       case "watercycle":
         return <WaterCycle stage={spec.stage} />;
+      case "scene3d":
+        return <ThreeSceneLazy spec={spec} />;
     }
   })();
 

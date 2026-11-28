@@ -86,5 +86,25 @@ describe("clampVisualSpec", () => {
       hopTo: 12,
     });
   });
+
+  it("clamps scene3d object coordinates, radius, and caps object count", () => {
+    const clamped = clampVisualSpec({
+      type: "scene3d",
+      title: "Big Test",
+      objects: Array.from({ length: 20 }, (_, i) => ({
+        id: `obj-${i}`,
+        shape: "sphere" as const,
+        position: [99, -99, 0] as [number, number, number],
+        radius: 10,
+        color: "#fbbf24",
+      })),
+    });
+    expect(clamped.type).toBe("scene3d");
+    if (clamped.type === "scene3d") {
+      expect(clamped.objects.length).toBe(16);
+      expect(clamped.objects[0]!.position).toEqual([6, -6, 0]);
+      expect(clamped.objects[0]!.radius).toBe(2.5);
+    }
+  });
 });
 

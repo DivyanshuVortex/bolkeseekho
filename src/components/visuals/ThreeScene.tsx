@@ -1,621 +1,121 @@
 "use client";
-// components/visuals/ThreeScene.tsx — interactive Three.js 3D renderer for all VisualSpecs + idle globe
+// components/visuals/ThreeScene.tsx
+// Dual-backend interactive Three.js 3D visual engine:
+//   1) Full THREE.WebGLRenderer with procedural textures when WebGL is enabled.
+//   2) Pure Three.js PerspectiveCamera + Vector3.project() 3D Software Canvas Renderer
+//      when WebGL is disabled in Chrome (zero console errors, still full 3D + drag rotate!).
 
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
-import type { VisualSpec } from "@/lib/types";
+import type { Scene3DObject, VisualSpec } from "@/lib/types";
 import { clampVisualSpec } from "@/lib/lessons/schema";
 
 export interface ThreeSceneProps {
-  spec: VisualSpec | null; // null = idle 3D Earth & starfield
+  spec: VisualSpec | null;
   onFallback?: () => void;
+}
+
+// ---------------------------------------------------------------------------
+// Procedural realistic CanvasTextures for WebGL
+// ---------------------------------------------------------------------------
+
+function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 128);
+
+    if (kind === "earth") {
+      ctx.fillStyle = "#0284c7";
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = "#22c55e";
+      for (const [x, y, rx, ry] of [
+        [60, 52, 28, 18],
+        [155, 48, 34, 22],
+        [185, 86, 22, 16],
+        [95, 92, 20, 14],
+      ] as const) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.fillRect(0, 0, 256, 12);
+      ctx.fillRect(0, 116, 256, 12);
+    } else if (kind === "sun") {
+      const grad = ctx.createLinearGradient(0, 0, 256, 128);
+      grad.addColorStop(0, "#fbbf24");
+      grad.addColorStop(0.5, "#f97316");
+      grad.addColorStop(1, "#facc15");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = "rgba(255, 247, 237, 0.35)";
+      for (let i = 0; i < 18; i++) {
+        ctx.beginPath();
+        ctx.arc((i * 47) % 256, (i * 29) % 128, 10 + (i % 8), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (kind === "banded") {
+      const bands = ["#ea580c", "#fed7aa", "#c2410c", "#fdba74", "#9a3412", "#fde68a"];
+      for (let i = 0; i < 10; i++) {
+        ctx.fillStyle = bands[i % bands.length]!;
+        ctx.fillRect(0, i * 13, 256, 13);
+      }
+      // Great red spot hint
+      ctx.fillStyle = "rgba(185, 28, 28, 0.65)";
+      ctx.beginPath();
+      ctx.ellipse(150, 74, 20, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === "pizza") {
+      ctx.fillStyle = "#fde047";
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = "#dc2626";
+      for (let i = 0; i < 12; i++) {
+        ctx.beginPath();
+        ctx.arc((i * 53 + 20) % 240, (i * 37 + 18) % 110, 11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (kind === "chocolate") {
+      ctx.fillStyle = "#5c3317";
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = "#3e1f0d";
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, 248, 120);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function makeTextSprite(text: string, color = "#fef3c7"): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 96;
+  canvas.width = 280;
+  canvas.height = 88;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
     ctx.beginPath();
-    ctx.roundRect(16, 16, 224, 64, 18);
+    ctx.roundRect(12, 12, 256, 64, 18);
     ctx.fill();
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.7)";
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.75)";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.fillStyle = color;
-    ctx.font = "bold 36px system-ui, sans-serif";
+    ctx.font = "bold 30px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, 128, 50);
+    ctx.fillText(text.slice(0, 22), 140, 45);
   }
   const tex = new THREE.CanvasTexture(canvas);
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(2.2, 0.85, 1);
+  sprite.scale.set(2.3, 0.74, 1);
   return sprite;
-}
-
-function buildPizzaScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "pizza" }>,
-  animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>
-) {
-  const radius = 2.6;
-  const height = 0.24;
-  const stepAngle = (Math.PI * 2) / spec.slices;
-  const litSet = new Set(spec.lit);
-
-  // Crust plate base
-  const plateGeo = new THREE.CylinderGeometry(radius + 0.22, radius + 0.25, 0.1, 48);
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
-  const plate = new THREE.Mesh(plateGeo, plateMat);
-  plate.position.y = -0.18;
-  root.add(plate);
-
-  if (spec.slices === 1) {
-    const geo = new THREE.CylinderGeometry(radius, radius, height, 48);
-    const mat = new THREE.MeshStandardMaterial({
-      color: litSet.has(0) ? 0xf59e0b : 0xfcd34d,
-      roughness: 0.55,
-    });
-    const whole = new THREE.Mesh(geo, mat);
-    root.add(whole);
-
-    const crustGeo = new THREE.TorusGeometry(radius, 0.16, 16, 48);
-    const crustMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 });
-    const crust = new THREE.Mesh(crustGeo, crustMat);
-    crust.rotation.x = Math.PI / 2;
-    root.add(crust);
-  } else {
-    for (let i = 0; i < spec.slices; i++) {
-      const start = i * stepAngle;
-      const len = stepAngle - 0.04;
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0);
-      shape.absarc(0, 0, radius, start, start + len, false);
-      shape.lineTo(0, 0);
-
-      const extrude = new THREE.ExtrudeGeometry(shape, {
-        depth: height,
-        bevelEnabled: true,
-        bevelThickness: 0.04,
-        bevelSize: 0.03,
-        bevelSegments: 2,
-      });
-      extrude.rotateX(-Math.PI / 2);
-
-      const isLit = litSet.has(i);
-      const mat = new THREE.MeshStandardMaterial({
-        color: isLit ? 0xf59e0b : 0xfde68a,
-        emissive: isLit ? 0x78350f : 0x000000,
-        roughness: 0.45,
-      });
-      const slice = new THREE.Mesh(extrude, mat);
-
-      if (isLit) {
-        const mid = start + len / 2;
-        slice.position.set(Math.cos(mid) * 0.25, 0.35, -Math.sin(mid) * 0.25);
-        animatedParts.push({ obj: slice, baseY: 0.35, phase: i * 0.6 });
-      }
-      root.add(slice);
-    }
-  }
-
-  if (spec.label) {
-    const labelSprite = makeTextSprite(spec.label);
-    labelSprite.position.set(0, 2.1, 0);
-    root.add(labelSprite);
-  }
-}
-
-function buildBarScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "bar" }>,
-  animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>
-) {
-  const litSet = new Set(spec.lit);
-  const cols = spec.parts <= 8 ? spec.parts : Math.ceil(spec.parts / 2);
-  const rows = spec.parts <= 8 ? 1 : 2;
-  const cellW = Math.min(0.85, 5.4 / cols);
-  const gap = 0.08;
-  const totalW = cols * cellW + (cols - 1) * gap;
-  const totalD = rows * 0.9 + (rows - 1) * gap;
-
-  const tray = new THREE.Mesh(
-    new THREE.BoxGeometry(totalW + 0.4, 0.16, totalD + 0.4),
-    new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.8 })
-  );
-  tray.position.y = -0.25;
-  root.add(tray);
-
-  for (let idx = 0; idx < spec.parts; idx++) {
-    const r = Math.floor(idx / cols);
-    const c = idx % cols;
-    const x = -totalW / 2 + cellW / 2 + c * (cellW + gap);
-    const z = -totalD / 2 + 0.45 + r * (0.9 + gap);
-    const isLit = litSet.has(idx);
-
-    const block = new THREE.Mesh(
-      new THREE.BoxGeometry(cellW, 0.35, 0.82),
-      new THREE.MeshStandardMaterial({
-        color: isLit ? 0xf59e0b : 0x6b3e26,
-        emissive: isLit ? 0x78350f : 0x000000,
-        roughness: 0.45,
-      })
-    );
-    const baseY = isLit ? 0.35 : 0;
-    block.position.set(x, baseY, z);
-    if (isLit) {
-      animatedParts.push({ obj: block, baseY, phase: idx * 0.5 });
-    }
-    root.add(block);
-  }
-
-  if (spec.label) {
-    const labelSprite = makeTextSprite(spec.label);
-    labelSprite.position.set(0, 1.85, 0);
-    root.add(labelSprite);
-  }
-}
-
-function buildNumberLineScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "numberline" }>,
-  animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>
-) {
-  const width = 6.2;
-  const x0 = -width / 2;
-  const step = width / spec.divisions;
-
-  const bar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.06, 0.06, width, 16),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
-  );
-  bar.rotation.z = Math.PI / 2;
-  root.add(bar);
-
-  for (let i = 0; i <= spec.divisions; i++) {
-    const tx = x0 + i * step;
-    const isEnd = i === 0 || i === spec.divisions;
-    const tick = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, isEnd ? 0.65 : 0.38, 12),
-      new THREE.MeshStandardMaterial({
-        color: spec.hopTo !== undefined && i <= spec.hopTo ? 0xfbbf24 : 0x64748b,
-      })
-    );
-    tick.position.set(tx, 0, 0);
-    root.add(tick);
-  }
-
-  const zeroLbl = makeTextSprite("0", "#e2e8f0");
-  zeroLbl.scale.set(1.2, 0.5, 1);
-  zeroLbl.position.set(x0, -0.75, 0);
-  root.add(zeroLbl);
-
-  const oneLbl = makeTextSprite("1", "#e2e8f0");
-  oneLbl.scale.set(1.2, 0.5, 1);
-  oneLbl.position.set(-x0, -0.75, 0);
-  root.add(oneLbl);
-
-  if (spec.hopTo !== undefined) {
-    const targetX = x0 + spec.hopTo * step;
-    const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(0.26, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0xf59e0b,
-        emissive: 0x92400e,
-        roughness: 0.3,
-      })
-    );
-    marker.position.set(targetX, 0.45, 0);
-    animatedParts.push({ obj: marker, baseY: 0.45, phase: 0 });
-    root.add(marker);
-
-    for (let i = 0; i < spec.hopTo; i++) {
-      const mx = x0 + (i + 0.5) * step;
-      const arc = new THREE.Mesh(
-        new THREE.TorusGeometry(step / 2, 0.035, 10, 24, Math.PI),
-        new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
-      );
-      arc.position.set(mx, 0.1, 0);
-      root.add(arc);
-    }
-
-    if (spec.label) {
-      const lbl = makeTextSprite(spec.label);
-      lbl.position.set(targetX, 1.45, 0);
-      root.add(lbl);
-    }
-  }
-}
-
-function buildOrbitScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "orbit" }>,
-  orbiters: Array<{ pivot: THREE.Group; speed: number }>
-) {
-  const planets = [
-    { name: "Mercury", r: 1.15, size: 0.14, color: 0xcbd5e1, speed: 1.5, angle: 0.5 },
-    { name: "Venus", r: 1.55, size: 0.2, color: 0xfde68a, speed: 1.1, angle: 1.8 },
-    { name: "Earth", r: 2.05, size: 0.24, color: 0x38bdf8, speed: 0.85, angle: 3.1 },
-    { name: "Mars", r: 2.55, size: 0.18, color: 0xef4444, speed: 0.65, angle: 4.5 },
-    { name: "Jupiter", r: 3.25, size: 0.44, color: 0xfb923c, speed: 0.42, angle: 0.9 },
-    { name: "Saturn", r: 4.05, size: 0.36, color: 0xfcd34d, speed: 0.3, angle: 2.6, ring: true },
-    { name: "Uranus", r: 4.75, size: 0.26, color: 0x67e8f9, speed: 0.22, angle: 4.0 },
-    { name: "Neptune", r: 5.35, size: 0.25, color: 0x3b82f6, speed: 0.16, angle: 5.4 },
-  ];
-
-  // Glowing Sun
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(0.65, 32, 32),
-    new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-  );
-  root.add(sun);
-
-  const corona = new THREE.Mesh(
-    new THREE.SphereGeometry(0.84, 32, 32),
-    new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
-      transparent: true,
-      opacity: 0.25,
-    })
-  );
-  root.add(corona);
-
-  const sunLight = new THREE.PointLight(0xfffbeb, 3.5, 22);
-  root.add(sunLight);
-
-  if (spec.labels) {
-    const sunLbl = makeTextSprite("Sun", "#fde68a");
-    sunLbl.scale.set(1.3, 0.5, 1);
-    sunLbl.position.set(0, 1.05, 0);
-    root.add(sunLbl);
-  }
-
-  for (const p of planets) {
-    const isDimmed =
-      (spec.focus === "sun" && p.name !== "Mercury") ||
-      (spec.focus === "earth" && p.name !== "Earth");
-
-    const ringMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(p.r, 0.015, 8, 72),
-      new THREE.MeshBasicMaterial({
-        color: isDimmed ? 0x1e293b : 0x475569,
-        transparent: true,
-        opacity: isDimmed ? 0.35 : 0.75,
-      })
-    );
-    ringMesh.rotation.x = Math.PI / 2;
-    root.add(ringMesh);
-
-    const pivot = new THREE.Group();
-    pivot.rotation.y = p.angle;
-
-    const planet = new THREE.Mesh(
-      new THREE.SphereGeometry(p.size, 24, 24),
-      new THREE.MeshStandardMaterial({
-        color: p.color,
-        roughness: 0.5,
-        transparent: isDimmed,
-        opacity: isDimmed ? 0.35 : 1,
-      })
-    );
-    planet.position.set(p.r, 0, 0);
-    pivot.add(planet);
-
-    if (p.ring) {
-      const satRing = new THREE.Mesh(
-        new THREE.RingGeometry(p.size * 1.35, p.size * 2.15, 36),
-        new THREE.MeshStandardMaterial({
-          color: 0xfde68a,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: isDimmed ? 0.3 : 0.85,
-        })
-      );
-      satRing.position.set(p.r, 0, 0);
-      satRing.rotation.x = Math.PI / 2.4;
-      pivot.add(satRing);
-    }
-
-    if (spec.labels && (!isDimmed || spec.focus === "all")) {
-      const lbl = makeTextSprite(p.name, "#f8fafc");
-      lbl.scale.set(1.45, 0.55, 1);
-      lbl.position.set(p.r, p.size + 0.45, 0);
-      pivot.add(lbl);
-    }
-
-    root.add(pivot);
-    orbiters.push({ pivot, speed: p.speed });
-  }
-}
-
-function buildLightRayScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "lightray" }>
-) {
-  // Torch body
-  const torch = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.24, 1.1, 24),
-    new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.5, roughness: 0.4 })
-  );
-  torch.rotation.z = Math.PI / 2;
-  torch.position.set(-2.8, 0, 0);
-  root.add(torch);
-
-  const lens = new THREE.Mesh(
-    new THREE.SphereGeometry(0.26, 20, 20),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a })
-  );
-  lens.position.set(-2.22, 0, 0);
-  root.add(lens);
-
-  if (spec.scene === "straight") {
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.32, 5.0, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.65 })
-    );
-    beam.rotation.z = -Math.PI / 2;
-    beam.position.set(0.3, 0, 0);
-    root.add(beam);
-  } else if (spec.scene === "shadow") {
-    const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.25, 3.2, 3.2),
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
-    );
-    wall.position.set(2.8, 0, 0);
-    wall.receiveShadow = true;
-    root.add(wall);
-
-    const blocker = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 1.2, 1.0),
-      new THREE.MeshStandardMaterial({ color: 0xfb923c })
-    );
-    blocker.position.set(0.1, 0, 0);
-    blocker.castShadow = true;
-    root.add(blocker);
-
-    const shadowPatch = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 1.9, 1.5),
-      new THREE.MeshBasicMaterial({ color: 0x020617 })
-    );
-    shadowPatch.position.set(2.65, 0, 0);
-    root.add(shadowPatch);
-
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.45, 2.3, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.55 })
-    );
-    beam.rotation.z = -Math.PI / 2;
-    beam.position.set(-1.05, 0, 0);
-    root.add(beam);
-  } else {
-    // Mirror
-    const mirror = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.14, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.85, roughness: 0.1 })
-    );
-    mirror.position.set(0, -1.1, 0);
-    root.add(mirror);
-
-    const inRay = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.08, 2.8, 16),
-      new THREE.MeshBasicMaterial({ color: 0xfde047 })
-    );
-    inRay.position.set(-0.98, -0.1, 0);
-    inRay.rotation.z = Math.PI / 4;
-    root.add(inRay);
-
-    const outRay = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.08, 2.8, 16),
-      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
-    );
-    outRay.position.set(0.98, -0.1, 0);
-    outRay.rotation.z = -Math.PI / 4;
-    root.add(outRay);
-  }
-}
-
-function buildLeafScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "leaf" }>,
-  animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>
-) {
-  const active = new Set(spec.show);
-
-  // Leaf blade
-  const leaf = new THREE.Mesh(
-    new THREE.SphereGeometry(1.5, 32, 24),
-    new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 })
-  );
-  leaf.scale.set(1.3, 0.18, 0.85);
-  root.add(leaf);
-
-  const stem = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.12, 1.2, 12),
-    new THREE.MeshStandardMaterial({ color: 0x15803d })
-  );
-  stem.rotation.z = Math.PI / 2;
-  stem.position.set(-2.3, 0, 0);
-  root.add(stem);
-
-  if (active.has("sun")) {
-    const sun = new THREE.Mesh(
-      new THREE.SphereGeometry(0.55, 24, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-    );
-    sun.position.set(-2.2, 2.1, -0.5);
-    root.add(sun);
-  }
-  if (active.has("water")) {
-    const drop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 20, 20),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
-    );
-    drop.position.set(-2.2, -0.6, 0.6);
-    animatedParts.push({ obj: drop, baseY: -0.6, phase: 0 });
-    root.add(drop);
-  }
-  if (active.has("co2")) {
-    const co2 = makeTextSprite("CO₂ →", "#e2e8f0");
-    co2.position.set(-1.6, 0.9, 0.9);
-    root.add(co2);
-  }
-  if (active.has("o2")) {
-    const o2 = makeTextSprite("→ O₂", "#6ee7b7");
-    o2.position.set(1.7, 0.9, 0.9);
-    root.add(o2);
-  }
-  if (active.has("glucose")) {
-    const food = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.42),
-      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xca8a04 })
-    );
-    food.position.set(0, 0.5, 0);
-    animatedParts.push({ obj: food, baseY: 0.5, phase: 1.2 });
-    root.add(food);
-  }
-}
-
-function buildWaterCycleScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "watercycle" }>,
-  animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>
-) {
-  // Sea
-  const sea = new THREE.Mesh(
-    new THREE.BoxGeometry(3.4, 0.45, 2.6),
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25 })
-  );
-  sea.position.set(-1.4, -1.2, 0);
-  root.add(sea);
-
-  // Mountain
-  const hill = new THREE.Mesh(
-    new THREE.ConeGeometry(1.5, 2.2, 6),
-    new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 })
-  );
-  hill.position.set(1.6, -0.35, 0);
-  root.add(hill);
-
-  // Sun
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(0.5, 24, 24),
-    new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-  );
-  sun.position.set(-2.4, 1.8, -0.5);
-  root.add(sun);
-
-  // Cloud
-  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
-  const cloudGroup = new THREE.Group();
-  cloudGroup.position.set(1.3, 1.8, 0);
-  for (const [cx, cy, r] of [
-    [-0.45, 0, 0.42],
-    [0, 0.2, 0.54],
-    [0.5, 0, 0.42],
-  ] as const) {
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 18), cloudMat);
-    puff.position.set(cx, cy, 0);
-    cloudGroup.add(puff);
-  }
-  root.add(cloudGroup);
-
-  if (spec.stage === "evaporation" || spec.stage === "all") {
-    for (let i = 0; i < 4; i++) {
-      const vap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 12, 12),
-        new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
-      );
-      vap.position.set(-1.9 + i * 0.45, 0.1, 0.2);
-      animatedParts.push({ obj: vap, baseY: 0.2, phase: i * 0.8 });
-      root.add(vap);
-    }
-  }
-
-  if (spec.stage === "rain" || spec.stage === "all") {
-    for (let i = 0; i < 5; i++) {
-      const drop = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.03, 0.03, 0.28, 8),
-        new THREE.MeshBasicMaterial({ color: 0x60a5fa })
-      );
-      drop.position.set(0.8 + i * 0.28, 0.9, 0.2);
-      animatedParts.push({ obj: drop, baseY: 0.9, phase: i * 0.7 });
-      root.add(drop);
-    }
-  }
-}
-
-function buildRotiScene(
-  root: THREE.Group,
-  spec: Extract<VisualSpec, { type: "roti" }>,
-  animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }>
-) {
-  const roti = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.7, 1.7, 0.14, 36),
-    new THREE.MeshStandardMaterial({ color: 0xf5d08a, roughness: 0.75 })
-  );
-  roti.position.set(-1.1, 0, 0);
-  root.add(roti);
-
-  for (let i = 0; i < spec.people; i++) {
-    const py = ((i - (spec.people - 1) / 2) * 0.9);
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 20, 20),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
-    );
-    head.position.set(1.8, py, 0);
-    animatedParts.push({ obj: head, baseY: py, phase: i * 0.5 });
-    root.add(head);
-  }
-}
-
-function buildIdleGlobe(
-  root: THREE.Group,
-  orbiters: Array<{ pivot: THREE.Group; speed: number }>
-) {
-  const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(1.45, 36, 36),
-    new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.5,
-      metalness: 0.1,
-    })
-  );
-  root.add(earth);
-
-  // Decorative green land rings/blobs
-  const landMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.7 });
-  const land1 = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 16), landMat);
-  land1.position.set(0.95, 0.45, 0.7);
-  earth.add(land1);
-
-  const land2 = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 16), landMat);
-  land2.position.set(-0.85, -0.35, 0.85);
-  earth.add(land2);
-
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(2.35, 0.025, 10, 64),
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.55 })
-  );
-  ring.rotation.x = Math.PI / 2.6;
-  root.add(ring);
-
-  const pivot = new THREE.Group();
-  pivot.rotation.z = 0.25;
-  const moon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 20, 20),
-    new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0x78350f })
-  );
-  moon.position.set(2.35, 0, 0);
-  pivot.add(moon);
-  root.add(pivot);
-
-  orbiters.push({ pivot, speed: 0.7 });
-  orbiters.push({ pivot: earth as unknown as THREE.Group, speed: 0.25 });
 }
 
 function hasWebGL(): boolean {
@@ -631,6 +131,792 @@ function hasWebGL(): boolean {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Unified Scene Blueprint used by BOTH WebGL and Three.js Software 3D
+// ---------------------------------------------------------------------------
+
+interface RenderEntity {
+  kind: "sphere" | "box" | "cylinder" | "cone" | "torus";
+  pos: THREE.Vector3;
+  radius: number;
+  scale: [number, number, number];
+  color: string;
+  texture?: string;
+  ringColor?: string;
+  label?: string;
+  dimmed?: boolean;
+  emissive?: boolean;
+  bob?: boolean;
+  bobPhase?: number;
+  orbitRadius?: number;
+  orbitSpeed?: number;
+  orbitAngle?: number;
+}
+
+interface RenderArrow {
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  color: string;
+  label?: string;
+}
+
+interface BuiltBlueprint {
+  entities: RenderEntity[];
+  arrows: RenderArrow[];
+  orbitRings: Array<{ r: number; dimmed?: boolean }>;
+  title?: string;
+  cameraPos: [number, number, number];
+}
+
+function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
+  if (!spec) {
+    return {
+      cameraPos: [0, 2.8, 7.6],
+      orbitRings: [{ r: 2.35 }],
+      entities: [
+        {
+          kind: "sphere",
+          pos: new THREE.Vector3(0, 0, 0),
+          radius: 1.4,
+          scale: [1, 1, 1],
+          color: "#0284c7",
+          texture: "earth",
+          label: "BolKeSeekho 3D",
+        },
+        {
+          kind: "sphere",
+          pos: new THREE.Vector3(2.35, 0, 0),
+          radius: 0.3,
+          scale: [1, 1, 1],
+          color: "#fef3c7",
+          emissive: true,
+          orbitRadius: 2.35,
+          orbitSpeed: 0.75,
+          orbitAngle: 0.5,
+        },
+      ],
+      arrows: [],
+    };
+  }
+
+  const s = clampVisualSpec(spec);
+
+  switch (s.type) {
+    case "orbit": {
+      const planets = [
+        { name: "Mercury", r: 1.15, size: 0.16, color: "#cbd5e1", speed: 1.4, angle: 0.4, tex: "solid" },
+        { name: "Venus", r: 1.58, size: 0.23, color: "#fde68a", speed: 1.05, angle: 1.9, tex: "banded" },
+        { name: "Earth", r: 2.08, size: 0.27, color: "#38bdf8", speed: 0.8, angle: 3.1, tex: "earth" },
+        { name: "Mars", r: 2.58, size: 0.2, color: "#ef4444", speed: 0.62, angle: 4.5, tex: "solid" },
+        { name: "Jupiter", r: 3.3, size: 0.48, color: "#fb923c", speed: 0.4, angle: 0.9, tex: "banded" },
+        { name: "Saturn", r: 4.15, size: 0.39, color: "#fcd34d", speed: 0.28, angle: 2.6, tex: "banded", ring: "#fef3c7" },
+        { name: "Uranus", r: 4.85, size: 0.28, color: "#67e8f9", speed: 0.2, angle: 4.0, tex: "solid" },
+        { name: "Neptune", r: 5.45, size: 0.27, color: "#3b82f6", speed: 0.15, angle: 5.4, tex: "solid" },
+      ];
+      const entities: RenderEntity[] = [
+        {
+          kind: "sphere",
+          pos: new THREE.Vector3(0, 0, 0),
+          radius: 0.68,
+          scale: [1, 1, 1],
+          color: "#fbbf24",
+          texture: "sun",
+          emissive: true,
+          label: s.labels ? "Sun" : undefined,
+        },
+      ];
+      const orbitRings: Array<{ r: number; dimmed?: boolean }> = [];
+      for (const p of planets) {
+        const dimmed =
+          (s.focus === "sun" && p.name !== "Mercury") ||
+          (s.focus === "earth" && p.name !== "Earth");
+        orbitRings.push({ r: p.r, dimmed });
+        entities.push({
+          kind: "sphere",
+          pos: new THREE.Vector3(Math.cos(p.angle) * p.r, 0, Math.sin(p.angle) * p.r),
+          radius: p.size,
+          scale: [1, 1, 1],
+          color: p.color,
+          texture: p.tex,
+          ringColor: p.ring,
+          dimmed,
+          label: s.labels && (!dimmed || s.focus === "all") ? p.name : undefined,
+          orbitRadius: p.r,
+          orbitSpeed: p.speed,
+          orbitAngle: p.angle,
+        });
+      }
+      return { cameraPos: [0, 5.0, 9.6], entities, arrows: [], orbitRings };
+    }
+
+    case "pizza": {
+      const litSet = new Set(s.lit);
+      const entities: RenderEntity[] = [];
+      if (s.slices === 1) {
+        entities.push({
+          kind: "cylinder",
+          pos: new THREE.Vector3(0, 0, 0),
+          radius: 2.3,
+          scale: [1, 0.22, 1],
+          color: litSet.has(0) ? "#f59e0b" : "#fde047",
+          texture: "pizza",
+          label: s.label ?? "1 Whole Pizza",
+        });
+      } else {
+        for (let i = 0; i < s.slices; i++) {
+          const ang = (i / s.slices) * Math.PI * 2;
+          const isLit = litSet.has(i);
+          const rDist = isLit ? 1.45 : 1.15;
+          entities.push({
+            kind: "cylinder",
+            pos: new THREE.Vector3(Math.cos(ang) * rDist, isLit ? 0.5 : 0, Math.sin(ang) * rDist),
+            radius: Math.max(0.45, 2.6 / Math.sqrt(s.slices)),
+            scale: [1, 0.22, 1],
+            color: isLit ? "#f59e0b" : "#fde047",
+            texture: "pizza",
+            bob: isLit,
+            bobPhase: i * 0.5,
+          });
+        }
+      }
+      return {
+        cameraPos: [0, 4.4, 7.6],
+        entities,
+        arrows: [],
+        orbitRings: [],
+        title: s.label,
+      };
+    }
+
+    case "bar": {
+      const litSet = new Set(s.lit);
+      const cols = s.parts <= 8 ? s.parts : Math.ceil(s.parts / 2);
+      const rows = s.parts <= 8 ? 1 : 2;
+      const cellW = Math.min(0.82, 5.2 / cols);
+      const gap = 0.12;
+      const totalW = cols * cellW + (cols - 1) * gap;
+      const entities: RenderEntity[] = [];
+      for (let i = 0; i < s.parts; i++) {
+        const r = Math.floor(i / cols);
+        const c = i % cols;
+        const x = -totalW / 2 + cellW / 2 + c * (cellW + gap);
+        const z = (r - (rows - 1) / 2) * 1.05;
+        const isLit = litSet.has(i);
+        entities.push({
+          kind: "box",
+          pos: new THREE.Vector3(x, isLit ? 0.48 : 0, z),
+          radius: cellW * 0.55,
+          scale: [cellW, 0.38, 0.85],
+          color: isLit ? "#f59e0b" : "#6b3e26",
+          texture: isLit ? "solid" : "chocolate",
+          bob: isLit,
+          bobPhase: i * 0.4,
+        });
+      }
+      return {
+        cameraPos: [0, 3.8, 7.4],
+        entities,
+        arrows: [],
+        orbitRings: [],
+        title: s.label,
+      };
+    }
+
+    case "numberline": {
+      const w = 6.0;
+      const step = w / s.divisions;
+      const entities: RenderEntity[] = [];
+      for (let i = 0; i <= s.divisions; i++) {
+        const x = -w / 2 + i * step;
+        entities.push({
+          kind: "cylinder",
+          pos: new THREE.Vector3(x, 0, 0),
+          radius: 0.08,
+          scale: [1, i === 0 || i === s.divisions ? 0.8 : 0.45, 1],
+          color: s.hopTo !== undefined && i <= s.hopTo ? "#fbbf24" : "#64748b",
+          label: i === 0 ? "0" : i === s.divisions ? "1" : undefined,
+        });
+      }
+      if (s.hopTo !== undefined) {
+        const tx = -w / 2 + s.hopTo * step;
+        entities.push({
+          kind: "sphere",
+          pos: new THREE.Vector3(tx, 0.65, 0),
+          radius: 0.3,
+          scale: [1, 1, 1],
+          color: "#f59e0b",
+          emissive: true,
+          bob: true,
+          label: s.label,
+        });
+      }
+      return { cameraPos: [0, 2.4, 7.8], entities, arrows: [], orbitRings: [] };
+    }
+
+    case "lightray": {
+      const entities: RenderEntity[] = [
+        {
+          kind: "cylinder",
+          pos: new THREE.Vector3(-2.8, 0, 0),
+          radius: 0.3,
+          scale: [1, 1.1, 1],
+          color: "#64748b",
+          label: "Torch",
+        },
+      ];
+      const arrows: RenderArrow[] = [];
+      if (s.scene === "straight") {
+        arrows.push({
+          from: new THREE.Vector3(-2.3, 0, 0),
+          to: new THREE.Vector3(2.8, 0, 0),
+          color: "#fde047",
+          label: "Straight Ray",
+        });
+      } else if (s.scene === "shadow") {
+        entities.push({
+          kind: "box",
+          pos: new THREE.Vector3(0, 0, 0),
+          radius: 0.55,
+          scale: [0.3, 1.2, 1.0],
+          color: "#fb923c",
+          label: "Hand",
+        });
+        entities.push({
+          kind: "box",
+          pos: new THREE.Vector3(2.7, 0, 0),
+          radius: 0.8,
+          scale: [0.25, 2.6, 2.4],
+          color: "#334155",
+          label: "Shadow Wall",
+        });
+        arrows.push({
+          from: new THREE.Vector3(-2.3, 0, 0),
+          to: new THREE.Vector3(-0.2, 0, 0),
+          color: "#fde047",
+        });
+      } else {
+        entities.push({
+          kind: "box",
+          pos: new THREE.Vector3(0, -1.0, 0),
+          radius: 0.8,
+          scale: [2.8, 0.16, 1.4],
+          color: "#38bdf8",
+          label: "Mirror",
+        });
+        arrows.push({
+          from: new THREE.Vector3(-2.0, 1.2, 0),
+          to: new THREE.Vector3(0, -0.9, 0),
+          color: "#fde047",
+        });
+        arrows.push({
+          from: new THREE.Vector3(0, -0.9, 0),
+          to: new THREE.Vector3(2.0, 1.2, 0),
+          color: "#f59e0b",
+          label: "Reflected",
+        });
+      }
+      return { cameraPos: [0, 2.6, 7.6], entities, arrows, orbitRings: [] };
+    }
+
+    case "leaf": {
+      const show = new Set(s.show);
+      const entities: RenderEntity[] = [
+        {
+          kind: "sphere",
+          pos: new THREE.Vector3(0, 0, 0),
+          radius: 1.35,
+          scale: [1.3, 0.25, 0.9],
+          color: "#22c55e",
+          label: "Leaf Kitchen",
+        },
+      ];
+      const arrows: RenderArrow[] = [];
+      if (show.has("sun")) {
+        entities.push({
+          kind: "sphere",
+          pos: new THREE.Vector3(-2.4, 1.9, -0.5),
+          radius: 0.55,
+          scale: [1, 1, 1],
+          color: "#fbbf24",
+          texture: "sun",
+          emissive: true,
+          label: "Sunlight",
+        });
+      }
+      if (show.has("water")) {
+        entities.push({
+          kind: "sphere",
+          pos: new THREE.Vector3(-2.0, -0.9, 0.6),
+          radius: 0.3,
+          scale: [1, 1, 1],
+          color: "#38bdf8",
+          bob: true,
+          label: "Water",
+        });
+      }
+      if (show.has("co2")) {
+        arrows.push({
+          from: new THREE.Vector3(-2.8, 0.4, 0.8),
+          to: new THREE.Vector3(-0.9, 0.2, 0.4),
+          color: "#e2e8f0",
+          label: "CO₂ in",
+        });
+      }
+      if (show.has("o2")) {
+        arrows.push({
+          from: new THREE.Vector3(0.9, 0.2, 0.4),
+          to: new THREE.Vector3(2.8, 0.9, 0.5),
+          color: "#6ee7b7",
+          label: "O₂ out",
+        });
+      }
+      if (show.has("glucose")) {
+        entities.push({
+          kind: "sphere",
+          pos: new THREE.Vector3(0, 0.55, 0),
+          radius: 0.42,
+          scale: [1, 1, 1],
+          color: "#fef08a",
+          emissive: true,
+          bob: true,
+          label: "Food (Glucose)",
+        });
+      }
+      return { cameraPos: [0, 3.0, 7.8], entities, arrows, orbitRings: [] };
+    }
+
+    case "watercycle": {
+      const entities: RenderEntity[] = [
+        {
+          kind: "box",
+          pos: new THREE.Vector3(-1.4, -1.1, 0),
+          radius: 1.2,
+          scale: [3.0, 0.45, 2.2],
+          color: "#0284c7",
+          label: "Sea",
+        },
+        {
+          kind: "cone",
+          pos: new THREE.Vector3(1.6, -0.3, 0),
+          radius: 1.35,
+          scale: [1, 1.3, 1],
+          color: "#16a34a",
+          label: "Hills",
+        },
+        {
+          kind: "sphere",
+          pos: new THREE.Vector3(-2.3, 1.7, -0.4),
+          radius: 0.52,
+          scale: [1, 1, 1],
+          color: "#fbbf24",
+          texture: "sun",
+          emissive: true,
+        },
+        {
+          kind: "sphere",
+          pos: new THREE.Vector3(1.3, 1.65, 0),
+          radius: 0.68,
+          scale: [1.4, 0.8, 1],
+          color: "#f8fafc",
+          label: "Cloud",
+        },
+      ];
+      const arrows: RenderArrow[] = [];
+      if (s.stage === "evaporation" || s.stage === "all") {
+        arrows.push({
+          from: new THREE.Vector3(-1.4, -0.5, 0.3),
+          to: new THREE.Vector3(-0.9, 1.3, 0.2),
+          color: "#38bdf8",
+          label: "Evaporation",
+        });
+      }
+      if (s.stage === "condensation" || s.stage === "all") {
+        arrows.push({
+          from: new THREE.Vector3(-0.7, 1.5, 0.2),
+          to: new THREE.Vector3(0.6, 1.65, 0.2),
+          color: "#fef08a",
+          label: "Condensation",
+        });
+      }
+      if (s.stage === "rain" || s.stage === "all") {
+        arrows.push({
+          from: new THREE.Vector3(1.4, 1.1, 0.3),
+          to: new THREE.Vector3(1.5, -0.2, 0.3),
+          color: "#60a5fa",
+          label: "Rain",
+        });
+      }
+      return { cameraPos: [0, 2.6, 7.8], entities, arrows, orbitRings: [] };
+    }
+
+    case "roti": {
+      const entities: RenderEntity[] = [
+        {
+          kind: "cylinder",
+          pos: new THREE.Vector3(-1.2, 0, 0),
+          radius: 1.5,
+          scale: [1, 0.16, 1],
+          color: "#f5d08a",
+          label: `Roti (${s.pieces})`,
+        },
+      ];
+      for (let i = 0; i < s.people; i++) {
+        const y = (i - (s.people - 1) / 2) * 0.9;
+        entities.push({
+          kind: "sphere",
+          pos: new THREE.Vector3(1.9, y, 0),
+          radius: 0.32,
+          scale: [1, 1, 1],
+          color: "#38bdf8",
+          bob: true,
+          bobPhase: i * 0.5,
+        });
+      }
+      return { cameraPos: [0, 2.2, 7.4], entities, arrows: [], orbitRings: [] };
+    }
+
+    case "scene3d": {
+      const entities: RenderEntity[] = s.objects.map((o: Scene3DObject, idx: number) => ({
+        kind: o.shape,
+        pos: new THREE.Vector3(o.position[0], o.position[1], o.position[2]),
+        radius: o.radius ?? 0.55,
+        scale: o.scale ?? [1, 1, 1],
+        color: o.color,
+        texture: o.texture,
+        ringColor: o.ringColor,
+        label: o.label,
+        bob: o.bob,
+        bobPhase: idx * 0.6,
+        emissive: o.texture === "sun" || o.texture === "glow",
+        orbitRadius: o.orbitRadius,
+        orbitSpeed: o.orbitSpeed,
+        orbitAngle: idx * 1.1,
+      }));
+      const arrows: RenderArrow[] = (s.arrows ?? []).map((a) => ({
+        from: new THREE.Vector3(a.from[0], a.from[1], a.from[2]),
+        to: new THREE.Vector3(a.to[0], a.to[1], a.to[2]),
+        color: a.color ?? "#fbbf24",
+        label: a.label,
+      }));
+      return {
+        cameraPos: [0, 3.2, 8.6],
+        entities,
+        arrows,
+        orbitRings: [],
+        title: s.title,
+      };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Software 3D Canvas Renderer powered by Three.js PerspectiveCamera + Vector3.project
+// Used automatically whenever Chrome has WebGL disabled (zero console errors).
+// ---------------------------------------------------------------------------
+
+function runSoftware3D(
+  container: HTMLElement,
+  blueprint: BuiltBlueprint
+): () => void {
+  const canvas = document.createElement("canvas");
+  canvas.style.width = "100%";
+  canvas.style.height = "100%";
+  canvas.style.touchAction = "none";
+  canvas.style.cursor = "grab";
+  container.innerHTML = "";
+  container.appendChild(canvas);
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return () => {};
+
+  const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100);
+  let camZ = blueprint.cameraPos[2];
+  const camY = blueprint.cameraPos[1];
+
+  const updateSize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(240, container.clientWidth);
+    const h = Math.max(200, container.clientHeight);
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  updateSize();
+
+  const ro = new ResizeObserver(updateSize);
+  ro.observe(container);
+
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+  let rotY = 0;
+  let rotX = 0;
+
+  const onDown = (e: PointerEvent) => {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!dragging) return;
+    rotY += (e.clientX - lastX) * 0.009;
+    rotX = Math.max(-0.85, Math.min(0.85, rotX + (e.clientY - lastY) * 0.007));
+    lastX = e.clientX;
+    lastY = e.clientY;
+  };
+  const onUp = () => {
+    dragging = false;
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    camZ = Math.max(4.5, Math.min(14, camZ + e.deltaY * 0.005));
+  };
+
+  canvas.addEventListener("pointerdown", onDown);
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+
+  // Deterministic stars
+  const stars = Array.from({ length: 70 }, (_, i) => ({
+    x: ((i * 73) % 100) / 100,
+    y: ((i * 41) % 100) / 100,
+    r: 0.8 + (i % 3) * 0.5,
+  }));
+
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const startMs = performance.now();
+  let rafId = 0;
+
+  const rotEuler = new THREE.Euler();
+  const rotMat = new THREE.Matrix4();
+
+  const projectPoint = (p: THREE.Vector3, w: number, h: number) => {
+    const v = p.clone().applyMatrix4(rotMat).project(camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * w,
+      y: (-v.y * 0.5 + 0.5) * h,
+      z: v.z,
+      dist: p.clone().applyMatrix4(rotMat).distanceTo(camera.position),
+    };
+  };
+
+  const drawFrame = () => {
+    rafId = requestAnimationFrame(drawFrame);
+    const t = reducedMotion ? 0 : (performance.now() - startMs) / 1000;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+
+    camera.position.set(0, camY, camZ);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const autoSpin = !dragging && blueprint.entities.every((e) => !e.orbitSpeed) ? Math.sin(t * 0.4) * 0.14 : 0;
+    rotEuler.set(rotX, rotY + autoSpin, 0);
+    rotMat.makeRotationFromEuler(rotEuler);
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    // Starfield
+    ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+    for (const st of stars) {
+      ctx.beginPath();
+      ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Orbit rings
+    for (const ring of blueprint.orbitRings) {
+      ctx.strokeStyle = ring.dimmed ? "rgba(51,65,85,0.3)" : "rgba(148,163,184,0.38)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      const segs = 48;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const pt = projectPoint(new THREE.Vector3(Math.cos(a) * ring.r, 0, Math.sin(a) * ring.r), w, h);
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      }
+      ctx.stroke();
+    }
+
+    // Arrows
+    for (const arr of blueprint.arrows) {
+      const p1 = projectPoint(arr.from, w, h);
+      const p2 = projectPoint(arr.to, w, h);
+      ctx.strokeStyle = arr.color;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+      ctx.fillStyle = arr.color;
+      ctx.beginPath();
+      ctx.moveTo(p2.x, p2.y);
+      ctx.lineTo(p2.x - 10 * Math.cos(ang - 0.4), p2.y - 10 * Math.sin(ang - 0.4));
+      ctx.lineTo(p2.x - 10 * Math.cos(ang + 0.4), p2.y - 10 * Math.sin(ang + 0.4));
+      ctx.closePath();
+      ctx.fill();
+      if (arr.label) {
+        ctx.font = "bold 12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(arr.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 10);
+      }
+    }
+
+    // Project & depth-sort 3D entities (painter's algorithm)
+    const projected = blueprint.entities.map((ent) => {
+      const worldPos = ent.pos.clone();
+      if (ent.orbitRadius && ent.orbitSpeed) {
+        const ang = (ent.orbitAngle ?? 0) + t * ent.orbitSpeed;
+        worldPos.set(Math.cos(ang) * ent.orbitRadius, worldPos.y, Math.sin(ang) * ent.orbitRadius);
+      }
+      if (ent.bob) {
+        worldPos.y += Math.sin(t * 2.4 + (ent.bobPhase ?? 0)) * 0.12;
+      }
+      const p = projectPoint(worldPos, w, h);
+      const pxPerUnit = (h * 0.85) / Math.max(1, p.dist);
+      return { ent, p, pxR: ent.radius * pxPerUnit };
+    });
+
+    projected.sort((a, b) => b.p.dist - a.p.dist);
+
+    for (const { ent, p, pxR } of projected) {
+      ctx.save();
+      ctx.globalAlpha = ent.dimmed ? 0.28 : 1;
+
+      if (ent.emissive) {
+        const glow = ctx.createRadialGradient(p.x, p.y, pxR * 0.3, p.x, p.y, pxR * 2.1);
+        glow.addColorStop(0, ent.color);
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, pxR * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (ent.kind === "box") {
+        const bw = Math.max(12, pxR * 1.65);
+        const bh = Math.max(10, pxR * 0.9);
+        const g = ctx.createLinearGradient(p.x - bw / 2, p.y - bh / 2, p.x + bw / 2, p.y + bh / 2);
+        g.addColorStop(0, ent.color);
+        g.addColorStop(1, "#0f172a");
+        ctx.fillStyle = g;
+        ctx.strokeStyle = "rgba(255,255,255,0.25)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 6);
+        ctx.fill();
+        ctx.stroke();
+      } else if (ent.kind === "cone") {
+        ctx.fillStyle = ent.color;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - pxR * 1.1);
+        ctx.lineTo(p.x - pxR, p.y + pxR * 0.8);
+        ctx.lineTo(p.x + pxR, p.y + pxR * 0.8);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // 3D-shaded sphere / cylinder
+        const r = Math.max(6, pxR);
+        const grad = ctx.createRadialGradient(
+          p.x - r * 0.32,
+          p.y - r * 0.32,
+          r * 0.1,
+          p.x,
+          p.y,
+          r
+        );
+        grad.addColorStop(0, "#ffffff");
+        grad.addColorStop(0.28, ent.color);
+        grad.addColorStop(1, "#090d16");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (ent.texture === "earth") {
+          ctx.fillStyle = "rgba(34, 197, 94, 0.72)";
+          ctx.beginPath();
+          ctx.ellipse(p.x - r * 0.2, p.y - r * 0.1, r * 0.32, r * 0.22, 0.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(p.x + r * 0.28, p.y + r * 0.18, r * 0.22, r * 0.16, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.texture === "banded") {
+          ctx.strokeStyle = "rgba(255, 237, 213, 0.45)";
+          ctx.lineWidth = Math.max(1.5, r * 0.12);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (ent.texture === "pizza") {
+          ctx.strokeStyle = "#b45309";
+          ctx.lineWidth = Math.max(2, r * 0.14);
+          ctx.stroke();
+        }
+
+        if (ent.ringColor) {
+          ctx.strokeStyle = ent.ringColor;
+          ctx.lineWidth = Math.max(2.5, r * 0.22);
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y, r * 1.85, r * 0.48, -0.25, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      if (ent.label) {
+        ctx.globalAlpha = 1;
+        ctx.font = "bold 12px system-ui, sans-serif";
+        const tw = ctx.measureText(ent.label).width + 14;
+        const ly = p.y - Math.max(10, pxR) - 14;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.beginPath();
+        ctx.roundRect(p.x - tw / 2, ly - 11, tw, 20, 8);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = "#fef3c7";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(ent.label, p.x, ly - 1);
+      }
+
+      ctx.restore();
+    }
+
+    if (blueprint.title) {
+      ctx.font = "bold 16px system-ui, sans-serif";
+      ctx.fillStyle = "#fef3c7";
+      ctx.textAlign = "center";
+      ctx.fillText(blueprint.title, w / 2, 26);
+    }
+
+    ctx.restore();
+  };
+
+  drawFrame();
+
+  return () => {
+    cancelAnimationFrame(rafId);
+    ro.disconnect();
+    canvas.removeEventListener("pointerdown", onDown);
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    canvas.removeEventListener("wheel", onWheel);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Main Component (WebGL first, seamless Three.js Software-3D fallback)
+// ---------------------------------------------------------------------------
+
 export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -638,11 +924,12 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     const container = containerRef.current;
     if (!container) return;
 
-    // Probe WebGL silently first so THREE.WebGLRenderer never logs console.error
-    // when Chrome has WebGL disabled (which triggers the Next.js error overlay).
+    const blueprint = specToBlueprint(spec);
+
+    // If WebGL is disabled in browser, use Three.js PerspectiveCamera + Vector3.project()
+    // Software 3D renderer directly — no console errors, full 3D drag/zoom intact!
     if (!hasWebGL()) {
-      onFallback?.();
-      return;
+      return runSoftware3D(container, blueprint);
     }
 
     let renderer: THREE.WebGLRenderer;
@@ -650,7 +937,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       onFallback?.();
-      return;
+      return runSoftware3D(container, blueprint);
     }
 
     const width = Math.max(240, container.clientWidth);
@@ -662,21 +949,21 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 100);
-    camera.position.set(0, 3.6, 8.2);
+    camera.position.set(...blueprint.cameraPos);
     camera.lookAt(0, 0, 0);
 
-    // Lighting
     scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.3);
     dirLight.position.set(5, 8, 6);
     scene.add(dirLight);
+    scene.add(new THREE.PointLight(0xfffbeb, 2.2, 24));
 
-    // Subtle background stars
-    const starPositions = new Float32Array(180 * 3);
-    for (let i = 0; i < 180; i++) {
-      starPositions[i * 3] = (Math.random() - 0.5) * 30;
-      starPositions[i * 3 + 1] = (Math.random() - 0.5) * 20;
-      starPositions[i * 3 + 2] = -6 - Math.random() * 12;
+    // Stars
+    const starPositions = new Float32Array(160 * 3);
+    for (let i = 0; i < 160; i++) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 28;
+      starPositions[i * 3 + 1] = (Math.random() - 0.5) * 18;
+      starPositions[i * 3 + 2] = -6 - Math.random() * 10;
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
@@ -690,44 +977,120 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     const root = new THREE.Group();
     scene.add(root);
 
-    const orbiters: Array<{ pivot: THREE.Group; speed: number }> = [];
-    const animatedParts: Array<{ obj: THREE.Object3D; baseY: number; phase: number }> = [];
+    // Rings
+    for (const r of blueprint.orbitRings) {
+      const ringMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(r.r, 0.016, 8, 72),
+        new THREE.MeshBasicMaterial({
+          color: r.dimmed ? 0x1e293b : 0x475569,
+          transparent: true,
+          opacity: r.dimmed ? 0.35 : 0.75,
+        })
+      );
+      ringMesh.rotation.x = Math.PI / 2;
+      root.add(ringMesh);
+    }
 
-    if (!spec) {
-      buildIdleGlobe(root, orbiters);
-    } else {
-      const clamped = clampVisualSpec(spec);
-      switch (clamped.type) {
-        case "pizza":
-          buildPizzaScene(root, clamped, animatedParts);
-          break;
-        case "bar":
-          buildBarScene(root, clamped, animatedParts);
-          break;
-        case "numberline":
-          buildNumberLineScene(root, clamped, animatedParts);
-          break;
-        case "orbit":
-          buildOrbitScene(root, clamped, orbiters);
-          camera.position.set(0, 5.2, 9.5);
-          camera.lookAt(0, 0, 0);
-          break;
-        case "lightray":
-          buildLightRayScene(root, clamped);
-          break;
-        case "leaf":
-          buildLeafScene(root, clamped, animatedParts);
-          break;
-        case "watercycle":
-          buildWaterCycleScene(root, clamped, animatedParts);
-          break;
-        case "roti":
-          buildRotiScene(root, clamped, animatedParts);
-          break;
+    const orbiters: Array<{ pivot: THREE.Group; speed: number }> = [];
+    const bobbers: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
+
+    for (const ent of blueprint.entities) {
+      const geo =
+        ent.kind === "box"
+          ? new THREE.BoxGeometry(ent.scale[0], ent.scale[1], ent.scale[2])
+          : ent.kind === "cylinder"
+          ? new THREE.CylinderGeometry(ent.radius, ent.radius, ent.scale[1], 28)
+          : ent.kind === "cone"
+          ? new THREE.ConeGeometry(ent.radius, ent.scale[1] * 1.4, 16)
+          : ent.kind === "torus"
+          ? new THREE.TorusGeometry(ent.radius, 0.14, 16, 48)
+          : new THREE.SphereGeometry(ent.radius, 28, 28);
+
+      const tex =
+        ent.texture && ent.texture !== "solid" && ent.texture !== "glow"
+          ? makeProceduralTexture(ent.texture, ent.color)
+          : undefined;
+
+      const mat = ent.emissive
+        ? new THREE.MeshBasicMaterial({ color: ent.color, map: tex })
+        : new THREE.MeshStandardMaterial({
+            color: tex ? 0xffffff : ent.color,
+            map: tex,
+            roughness: 0.45,
+            transparent: Boolean(ent.dimmed),
+            opacity: ent.dimmed ? 0.32 : 1,
+          });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      if (ent.kind === "sphere") mesh.scale.set(...ent.scale);
+
+      const holder = new THREE.Group();
+      holder.add(mesh);
+
+      if (ent.ringColor) {
+        const satRing = new THREE.Mesh(
+          new THREE.RingGeometry(ent.radius * 1.35, ent.radius * 2.1, 36),
+          new THREE.MeshStandardMaterial({
+            color: ent.ringColor,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: ent.dimmed ? 0.3 : 0.85,
+          })
+        );
+        satRing.rotation.x = Math.PI / 2.4;
+        holder.add(satRing);
+      }
+
+      if (ent.label) {
+        const sp = makeTextSprite(ent.label);
+        sp.position.set(0, ent.radius + 0.55, 0);
+        holder.add(sp);
+      }
+
+      if (ent.orbitRadius && ent.orbitSpeed) {
+        const pivot = new THREE.Group();
+        pivot.rotation.y = ent.orbitAngle ?? 0;
+        holder.position.set(ent.orbitRadius, ent.pos.y, 0);
+        pivot.add(holder);
+        root.add(pivot);
+        orbiters.push({ pivot, speed: ent.orbitSpeed });
+      } else {
+        holder.position.copy(ent.pos);
+        root.add(holder);
+        if (ent.bob) {
+          bobbers.push({ mesh: holder, baseY: ent.pos.y, phase: ent.bobPhase ?? 0 });
+        }
       }
     }
 
-    // Pointer drag orbit + wheel zoom
+    for (const arr of blueprint.arrows) {
+      const dir = new THREE.Vector3().subVectors(arr.to, arr.from);
+      const len = dir.length();
+      if (len > 0.05) {
+        const arrow = new THREE.ArrowHelper(
+          dir.clone().normalize(),
+          arr.from,
+          len,
+          arr.color,
+          0.35,
+          0.2
+        );
+        root.add(arrow);
+      }
+      if (arr.label) {
+        const sp = makeTextSprite(arr.label, arr.color);
+        sp.position.copy(arr.from).lerp(arr.to, 0.5).add(new THREE.Vector3(0, 0.45, 0));
+        root.add(sp);
+      }
+    }
+
+    if (blueprint.title) {
+      const titleSp = makeTextSprite(blueprint.title);
+      titleSp.position.set(0, 2.4, 0);
+      root.add(titleSp);
+    }
+
+    // Pointer orbit
     let dragging = false;
     let lastX = 0;
     let lastY = 0;
@@ -742,7 +1105,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
       rotY += (e.clientX - lastX) * 0.008;
-      rotX = Math.max(-0.8, Math.min(0.8, rotX + (e.clientY - lastY) * 0.006));
+      rotX = Math.max(-0.85, Math.min(0.85, rotX + (e.clientY - lastY) * 0.006));
       lastX = e.clientX;
       lastY = e.clientY;
       root.rotation.y = rotY;
@@ -783,12 +1146,8 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       const elapsed = clock.elapsedTime;
 
       if (!reducedMotion) {
-        for (const o of orbiters) {
-          o.pivot.rotation.y += o.speed * dt;
-        }
-        for (const p of animatedParts) {
-          p.obj.position.y = p.baseY + Math.sin(elapsed * 2.4 + p.phase) * 0.1;
-        }
+        for (const o of orbiters) o.pivot.rotation.y += o.speed * dt;
+        for (const b of bobbers) b.mesh.position.y = b.baseY + Math.sin(elapsed * 2.4 + b.phase) * 0.1;
         if (!dragging && orbiters.length === 0) {
           root.rotation.y = rotY + Math.sin(elapsed * 0.35) * 0.12;
         }
@@ -809,11 +1168,8 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
           obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material.dispose();
-          }
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
         }
       });
       renderer.dispose();
@@ -833,4 +1189,3 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     />
   );
 }
-

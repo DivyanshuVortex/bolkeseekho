@@ -30,7 +30,16 @@ const QA_RULES: QaRule[] = [
       roman: "Jupiter yaani Brihaspati hamare solar system ka sabse bada planet hai. Yeh itna bada hai ki ismein 1,300 se zyada Earth sama sakti hain!",
       en: "Jupiter is the biggest planet in our solar system. It is so huge that over 1,300 Earths could fit inside it!",
     },
-    visual: { type: "orbit", focus: "all", labels: true },
+    visual: {
+      type: "scene3d",
+      title: "Planet Size Comparison",
+      objects: [
+        { id: "mercury", shape: "sphere", position: [-3.2, 0, 0], radius: 0.22, color: "#cbd5e1", label: "Mercury" },
+        { id: "earth", shape: "sphere", position: [-1.8, 0, 0], radius: 0.42, color: "#38bdf8", texture: "earth", label: "Earth", spin: 0.6 },
+        { id: "saturn", shape: "sphere", position: [0.3, 0, 0], radius: 1.05, color: "#fde047", texture: "banded", ringColor: "#fef3c7", label: "Saturn" },
+        { id: "jupiter", shape: "sphere", position: [2.7, 0, 0], radius: 1.45, color: "#fb923c", texture: "banded", label: "Jupiter (Biggest)", bob: true },
+      ],
+    },
   },
   {
     topicId: "solar-system",
@@ -43,7 +52,14 @@ const QA_RULES: QaRule[] = [
       roman: "Mercury yaani Budh sabse chhota planet hai, aur yeh Suraj ke sabse paas bhi hai. Yeh hamare Moon se bas thoda hi bada hai!",
       en: "Mercury is the smallest planet, and also the closest to the Sun. It is only a little bigger than our Moon!",
     },
-    visual: { type: "orbit", focus: "sun", labels: true },
+    visual: {
+      type: "scene3d",
+      title: "Smallest vs Earth",
+      objects: [
+        { id: "mercury", shape: "sphere", position: [-1.6, 0, 0], radius: 0.26, color: "#cbd5e1", label: "Mercury (Smallest)", bob: true },
+        { id: "earth", shape: "sphere", position: [1.4, 0, 0], radius: 0.68, color: "#38bdf8", texture: "earth", label: "Earth", spin: 0.6 },
+      ],
+    },
   },
   {
     topicId: "solar-system",
