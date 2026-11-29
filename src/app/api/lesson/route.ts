@@ -20,6 +20,41 @@ const RequestSchema = z.object({
   avoid: z.array(z.string()).optional(),
 });
 
+function coerceVisual(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") {
+    return {
+      type: "scene3d",
+      title: "Concept Model",
+      objects: [{ id: "core", shape: "sphere", position: [0, 0, 0], radius: 0.9, color: "#6366f1", label: "Topic" }],
+    };
+  }
+  const v = { ...(raw as Record<string, unknown>) };
+  if (v.type === "bundle") {
+    if (v.diagram2d && !v.scene3d) return coerceVisual(v.diagram2d);
+    if (v.scene3d && !v.diagram2d) return coerceVisual(v.scene3d);
+    return {
+      type: "bundle",
+      diagram2d: coerceVisual(v.diagram2d),
+      scene3d: coerceVisual(v.scene3d),
+    };
+  }
+  if (v.type === "scene3d" && Array.isArray(v.objects)) {
+    v.objects = v.objects.map((o: unknown, idx: number) => {
+      const obj = (o && typeof o === "object" ? { ...(o as Record<string, unknown>) } : {}) as Record<string, unknown>;
+      if (!obj.id) obj.id = `obj-${idx}`;
+      if (!obj.color) obj.color = "#38bdf8";
+      if (!Array.isArray(obj.position) || obj.position.length !== 3) {
+        obj.position = [(idx - 1) * 1.5, 0, 0];
+      }
+      return obj;
+    });
+  }
+  if (v.type === "diagram2d" && Array.isArray(v.elements)) {
+    v.elements = v.elements.filter((el) => el && typeof el === "object" && "kind" in el);
+  }
+  return v;
+}
+
 function normalizeRawLesson(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const obj = { ...(raw as Record<string, unknown>) };
@@ -27,12 +62,17 @@ function normalizeRawLesson(raw: unknown): unknown {
   if (!obj.id) obj.id = `ai-${Date.now()}`;
   if (!obj.topicId) obj.topicId = "ai-topic";
 
-  // Keep 4 or 5 steps if model returned 3 or 6
+  // Keep 3 to 5 steps
   if (Array.isArray(obj.steps)) {
     let steps = obj.steps as Array<Record<string, unknown>>;
     if (steps.length > 5) steps = steps.slice(0, 5);
+    steps = steps.map((s, idx) => ({
+      ...s,
+      id: typeof s.id === "string" && s.id ? s.id : `step-${idx + 1}`,
+      visual: coerceVisual(s.visual),
+    }));
     if (steps.length === 3 && steps[2]) {
-      steps = [...steps, { ...steps[2], id: `${String(steps[2].id ?? "s")}-extra` }];
+      steps = [...steps, { ...steps[2], id: `${String(steps[2].id)}-extra` }];
     }
     obj.steps = steps;
   }
@@ -55,11 +95,14 @@ function normalizeRawLesson(raw: unknown): unknown {
     obj.question = q;
   }
 
-  // Ensure reteach has exactly 2 entries
+  // Ensure reteach has exactly 2 entries with valid visuals
   if (Array.isArray(obj.reteach)) {
-    let rt = obj.reteach as unknown[];
+    let rt = (obj.reteach as Array<Record<string, unknown>>).map((r) => ({
+      ...r,
+      visual: coerceVisual(r?.visual),
+    }));
     if (rt.length > 2) rt = rt.slice(0, 2);
-    if (rt.length === 1) rt = [rt[0], rt[0]];
+    if (rt.length === 1) rt = [rt[0]!, rt[0]!];
     obj.reteach = rt;
   }
 
@@ -140,7 +183,7 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ lesson: firstCheck.lesson });
     }
 
-    // Retry once with validation error appended (spec §11)
+    // Retry once with validation error appended
     console.warn("[/api/lesson] attempt 1 failed validation:", firstCheck.error);
     const retryPrompt = buildLessonPrompt(
       body.topicLabel,
@@ -174,4 +217,3 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ error: "upstream" }, { status: 502 });
   }
 }
-

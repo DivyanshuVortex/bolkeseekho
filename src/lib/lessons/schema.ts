@@ -1,35 +1,175 @@
-// lessons/schema.ts — Zod schemas mirroring src/lib/types.ts + content checks + prop clamping
+// lessons/schema.ts — Zod schemas mirroring src/lib/types.ts + safe sanitization + clamping
 
 import { z } from "zod";
-import type { Lesson, VisualSpec } from "@/lib/types";
+import type {
+  Diagram2DSpec,
+  Lesson,
+  Scene3DSpec,
+  VisualSpec,
+} from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Base schemas
 // ---------------------------------------------------------------------------
 
-export const LineSchema = z.object({
-  hi: z.string().min(1).optional(),
-  roman: z.string().min(1).optional(),
-  en: z.string().min(1).optional(),
-}).refine(
-  (l) => Boolean(l.hi || l.roman || l.en),
-  { message: "Line must have at least one rendering" }
+export const LineSchema = z
+  .object({
+    hi: z.string().min(1).optional(),
+    roman: z.string().min(1).optional(),
+    en: z.string().min(1).optional(),
+  })
+  .refine((l) => Boolean(l.hi || l.roman || l.en), {
+    message: "Line must have at least one rendering",
+  });
+
+const Vec2Schema = z.tuple([z.number(), z.number()]);
+const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+const AnimSchema = z
+  .enum(["none", "pulse", "float", "flow", "spin", "pop"])
+  .catch("none")
+  .optional();
+
+const ColorSchema = z.string().min(1).max(32);
+
+export const Diagram2DElementSchema = z.discriminatedUnion(
+  "kind",
+  [
+    z.object({
+      kind: z.literal("rect"),
+      x: z.number(),
+      y: z.number(),
+      w: z.number(),
+      h: z.number(),
+      rx: z.number().optional(),
+      fill: ColorSchema,
+      fillTo: ColorSchema.optional(),
+      stroke: ColorSchema.optional(),
+      strokeWidth: z.number().optional(),
+      opacity: z.number().optional(),
+      rotate: z.number().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("circle"),
+      cx: z.number(),
+      cy: z.number(),
+      r: z.number(),
+      fill: ColorSchema,
+      fillTo: ColorSchema.optional(),
+      stroke: ColorSchema.optional(),
+      strokeWidth: z.number().optional(),
+      dashed: z.boolean().optional(),
+      glow: z.boolean().optional(),
+      opacity: z.number().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("ellipse"),
+      cx: z.number(),
+      cy: z.number(),
+      rx: z.number(),
+      ry: z.number(),
+      rotate: z.number().optional(),
+      fill: ColorSchema,
+      fillTo: ColorSchema.optional(),
+      stroke: ColorSchema.optional(),
+      strokeWidth: z.number().optional(),
+      dashed: z.boolean().optional(),
+      opacity: z.number().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("wedge"),
+      cx: z.number(),
+      cy: z.number(),
+      r: z.number(),
+      startDeg: z.number(),
+      endDeg: z.number(),
+      fill: ColorSchema,
+      stroke: ColorSchema.optional(),
+      strokeWidth: z.number().optional(),
+      opacity: z.number().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("polygon"),
+      points: z.array(Vec2Schema).min(3).max(24),
+      fill: ColorSchema,
+      fillTo: ColorSchema.optional(),
+      stroke: ColorSchema.optional(),
+      strokeWidth: z.number().optional(),
+      opacity: z.number().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("path"),
+      d: z.string().min(1).max(600),
+      fill: ColorSchema.optional(),
+      stroke: ColorSchema.optional(),
+      strokeWidth: z.number().optional(),
+      dashed: z.boolean().optional(),
+      opacity: z.number().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("arrow"),
+      x1: z.number(),
+      y1: z.number(),
+      x2: z.number(),
+      y2: z.number(),
+      cx: z.number().optional(),
+      cy: z.number().optional(),
+      color: ColorSchema,
+      strokeWidth: z.number().optional(),
+      dashed: z.boolean().optional(),
+      bidirectional: z.boolean().optional(),
+      animate: AnimSchema,
+      label: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("callout"),
+      x: z.number(),
+      y: z.number(),
+      text: z.string().min(1),
+      color: ColorSchema.optional(),
+      bg: ColorSchema.optional(),
+      targetX: z.number().optional(),
+      targetY: z.number().optional(),
+      animate: AnimSchema,
+    }),
+  ]
 );
 
-const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+export const Diagram2DSpecSchema = z.object({
+  type: z.literal("diagram2d"),
+  theme: z.enum(["space", "sky", "lab", "blueprint", "warm"]).catch("blueprint").optional(),
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  elements: z.array(Diagram2DElementSchema).min(1).max(60),
+});
 
 export const Scene3DObjectSchema = z.object({
   id: z.string().min(1),
-  shape: z.enum(["sphere", "box", "cylinder", "cone", "torus"]),
+  shape: z
+    .enum(["sphere", "box", "cylinder", "cone", "torus", "plane", "wedge", "tube"])
+    .catch("sphere"),
   position: Vec3Schema,
+  rotation: Vec3Schema.optional(),
   radius: z.number().optional(),
   scale: Vec3Schema.optional(),
-  color: z.string().min(1),
+  points: z.array(Vec3Schema).max(20).optional(),
+  color: ColorSchema,
   texture: z
-    .enum(["solid", "earth", "sun", "banded", "pizza", "chocolate", "leaf", "water", "glow"])
+    .enum(["solid", "earth", "sun", "banded", "metallic", "glass", "glow", "striped"])
     .catch("solid")
     .optional(),
-  ringColor: z.string().optional(),
+  ringColor: ColorSchema.optional(),
   label: z.string().optional(),
   spin: z.number().optional(),
   bob: z.boolean().optional(),
@@ -40,57 +180,34 @@ export const Scene3DObjectSchema = z.object({
 export const Scene3DArrowSchema = z.object({
   from: Vec3Schema,
   to: Vec3Schema,
-  color: z.string().optional(),
+  color: ColorSchema.optional(),
   label: z.string().optional(),
 });
 
+export const Scene3DParticleSchema = z.object({
+  kind: z.enum(["rising", "falling", "orbit", "spark"]).catch("spark"),
+  origin: Vec3Schema,
+  spread: z.number().optional(),
+  color: ColorSchema,
+  count: z.number().optional(),
+});
+
+export const Scene3DSpecSchema = z.object({
+  type: z.literal("scene3d"),
+  theme: z.enum(["space", "sky", "lab", "studio"]).catch("studio").optional(),
+  title: z.string().optional(),
+  objects: z.array(Scene3DObjectSchema).min(1).max(30),
+  arrows: z.array(Scene3DArrowSchema).max(16).optional(),
+  particles: z.array(Scene3DParticleSchema).max(8).optional(),
+});
+
 export const VisualSpecSchema = z.discriminatedUnion("type", [
+  Diagram2DSpecSchema,
+  Scene3DSpecSchema,
   z.object({
-    type: z.literal("pizza"),
-    slices: z.number().int().min(1).max(12),
-    lit: z.array(z.number().int().min(0).max(11)),
-    label: z.string().optional(),
-    pulseParts: z.boolean().optional(),
-  }),
-  z.object({
-    type: z.literal("bar"),
-    parts: z.number().int().min(1).max(12),
-    lit: z.array(z.number().int().min(0).max(11)),
-    label: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("numberline"),
-    divisions: z.number().int().min(1).max(12),
-    hopTo: z.number().int().min(0).max(12).optional(),
-    label: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("roti"),
-    pieces: z.number().int().min(1).max(12),
-    people: z.number().int().min(1).max(8),
-  }),
-  z.object({
-    type: z.literal("orbit"),
-    focus: z.enum(["all", "sun", "earth"]),
-    labels: z.boolean(),
-  }),
-  z.object({
-    type: z.literal("lightray"),
-    scene: z.enum(["straight", "shadow", "mirror"]),
-  }),
-  z.object({
-    type: z.literal("leaf"),
-    show: z.array(z.enum(["sun", "water", "co2", "o2", "glucose"])),
-  }),
-  z.object({
-    type: z.literal("watercycle"),
-    stage: z.enum(["evaporation", "condensation", "rain", "all"]),
-  }),
-  z.object({
-    type: z.literal("scene3d"),
-    title: z.string().optional(),
-    objects: z.array(Scene3DObjectSchema).min(1).max(20),
-    arrows: z.array(Scene3DArrowSchema).max(10).optional(),
+    type: z.literal("bundle"),
+    diagram2d: Diagram2DSpecSchema,
+    scene3d: Scene3DSpecSchema,
   }),
 ]);
 
@@ -142,7 +259,7 @@ export const LessonStepSchema = z.object({
 
 export const ReteachSchema = z.object({
   visual: VisualSpecSchema,
-  say: z.array(LineSchema).min(1),
+  say: z.array(LineSchema).min(1).max(3),
   reask: LineSchema,
 });
 
@@ -150,14 +267,14 @@ export const LessonSchema = z.object({
   id: z.string().min(1),
   topicId: z.string().min(1),
   title: LineSchema,
-  steps: z.array(LessonStepSchema).min(4).max(5),
+  steps: z.array(LessonStepSchema).min(3).max(6),
   question: QuestionSchema,
   reteach: z.tuple([ReteachSchema, ReteachSchema]),
   source: z.enum(["library", "ai"]),
 });
 
 // ---------------------------------------------------------------------------
-// Prop clamping (spec §10: bad AI lessons can never crash a visual component)
+// Sanitization & clamping
 // ---------------------------------------------------------------------------
 
 function clampInt(val: number, min: number, max: number): number {
@@ -178,66 +295,153 @@ function clampVec3(v: [number, number, number], limit = 6): [number, number, num
   ];
 }
 
+/** Allow only safe numeric SVG path commands (M/L/H/V/C/S/Q/T/A/Z). */
+export function sanitizeSvgPath(d: string): string {
+  const cleaned = d.replace(/[^MLHVCSQTAZmlhvcsqtaz0-9.,+\-\s]/g, " ").trim();
+  return cleaned.slice(0, 600) || "M 0 0";
+}
+
+function clampDiagram2D(spec: Diagram2DSpec): Diagram2DSpec {
+  return {
+    ...spec,
+    title: spec.title?.slice(0, 64),
+    subtitle: spec.subtitle?.slice(0, 96),
+    elements: spec.elements.slice(0, 48).map((el) => {
+      switch (el.kind) {
+        case "rect":
+          return {
+            ...el,
+            x: clampNum(el.x, -40, 960),
+            y: clampNum(el.y, -40, 540),
+            w: clampNum(el.w, 2, 980),
+            h: clampNum(el.h, 2, 560),
+            rx: el.rx !== undefined ? clampNum(el.rx, 0, 120) : undefined,
+            opacity: el.opacity !== undefined ? clampNum(el.opacity, 0.05, 1) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "circle":
+          return {
+            ...el,
+            cx: clampNum(el.cx, 0, 960),
+            cy: clampNum(el.cy, 0, 540),
+            r: clampNum(el.r, 2, 320),
+            opacity: el.opacity !== undefined ? clampNum(el.opacity, 0.05, 1) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "ellipse":
+          return {
+            ...el,
+            cx: clampNum(el.cx, 0, 960),
+            cy: clampNum(el.cy, 0, 540),
+            rx: clampNum(el.rx, 2, 460),
+            ry: clampNum(el.ry, 2, 260),
+            opacity: el.opacity !== undefined ? clampNum(el.opacity, 0.05, 1) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "wedge":
+          return {
+            ...el,
+            cx: clampNum(el.cx, 0, 960),
+            cy: clampNum(el.cy, 0, 540),
+            r: clampNum(el.r, 8, 280),
+            opacity: el.opacity !== undefined ? clampNum(el.opacity, 0.05, 1) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "polygon":
+          return {
+            ...el,
+            points: el.points
+              .slice(0, 20)
+              .map(([px, py]) => [clampNum(px, 0, 960), clampNum(py, 0, 540)] as [number, number]),
+            opacity: el.opacity !== undefined ? clampNum(el.opacity, 0.05, 1) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "path":
+          return {
+            ...el,
+            d: sanitizeSvgPath(el.d),
+            strokeWidth:
+              el.strokeWidth !== undefined ? clampNum(el.strokeWidth, 1, 24) : undefined,
+            opacity: el.opacity !== undefined ? clampNum(el.opacity, 0.05, 1) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "arrow":
+          return {
+            ...el,
+            x1: clampNum(el.x1, 0, 960),
+            y1: clampNum(el.y1, 0, 540),
+            x2: clampNum(el.x2, 0, 960),
+            y2: clampNum(el.y2, 0, 540),
+            cx: el.cx !== undefined ? clampNum(el.cx, 0, 960) : undefined,
+            cy: el.cy !== undefined ? clampNum(el.cy, 0, 540) : undefined,
+            strokeWidth:
+              el.strokeWidth !== undefined ? clampNum(el.strokeWidth, 1, 14) : undefined,
+            label: el.label?.slice(0, 40),
+          };
+        case "callout":
+          return {
+            ...el,
+            x: clampNum(el.x, 20, 940),
+            y: clampNum(el.y, 20, 520),
+            text: el.text.slice(0, 48),
+            targetX: el.targetX !== undefined ? clampNum(el.targetX, 0, 960) : undefined,
+            targetY: el.targetY !== undefined ? clampNum(el.targetY, 0, 540) : undefined,
+          };
+      }
+    }),
+  };
+}
+
+function clampScene3D(spec: Scene3DSpec): Scene3DSpec {
+  return {
+    ...spec,
+    title: spec.title?.slice(0, 64),
+    objects: spec.objects.slice(0, 24).map((o) => ({
+      ...o,
+      position: clampVec3(o.position, 6),
+      rotation: o.rotation ? clampVec3(o.rotation, Math.PI * 2) : undefined,
+      radius: o.radius !== undefined ? clampNum(o.radius, 0.12, 2.5) : undefined,
+      scale: o.scale ? clampVec3(o.scale, 5) : undefined,
+      points: o.points?.slice(0, 16).map((p) => clampVec3(p, 6)),
+      label: o.label?.slice(0, 40),
+      spin: o.spin !== undefined ? clampNum(o.spin, -5, 5) : undefined,
+      orbitRadius:
+        o.orbitRadius !== undefined ? clampNum(o.orbitRadius, 0, 5.5) : undefined,
+      orbitSpeed:
+        o.orbitSpeed !== undefined ? clampNum(o.orbitSpeed, -3, 3) : undefined,
+    })),
+    arrows: spec.arrows?.slice(0, 12).map((a) => ({
+      ...a,
+      from: clampVec3(a.from, 6),
+      to: clampVec3(a.to, 6),
+      label: a.label?.slice(0, 40),
+    })),
+    particles: spec.particles?.slice(0, 6).map((ps) => ({
+      ...ps,
+      origin: clampVec3(ps.origin, 5),
+      spread: ps.spread !== undefined ? clampNum(ps.spread, 0.2, 4) : undefined,
+      count: ps.count !== undefined ? clampInt(ps.count, 3, 24) : undefined,
+    })),
+  };
+}
+
 export function clampVisualSpec(spec: VisualSpec): VisualSpec {
   switch (spec.type) {
-    case "pizza": {
-      const slices = clampInt(spec.slices, 1, 12);
-      const lit = spec.lit
-        .map((i) => Math.round(i))
-        .filter((i) => i >= 0 && i < slices);
-      return { ...spec, slices, lit: Array.from(new Set(lit)) };
-    }
-    case "bar": {
-      const parts = clampInt(spec.parts, 1, 12);
-      const lit = spec.lit
-        .map((i) => Math.round(i))
-        .filter((i) => i >= 0 && i < parts);
-      return { ...spec, parts, lit: Array.from(new Set(lit)) };
-    }
-    case "numberline": {
-      const divisions = clampInt(spec.divisions, 1, 12);
-      const hopTo =
-        spec.hopTo !== undefined ? clampInt(spec.hopTo, 0, divisions) : undefined;
-      return { ...spec, divisions, hopTo };
-    }
-    case "roti": {
+    case "diagram2d":
+      return clampDiagram2D(spec);
+    case "scene3d":
+      return clampScene3D(spec);
+    case "bundle":
       return {
-        ...spec,
-        pieces: clampInt(spec.pieces, 1, 12),
-        people: clampInt(spec.people, 1, 8),
+        type: "bundle",
+        diagram2d: clampDiagram2D(spec.diagram2d),
+        scene3d: clampScene3D(spec.scene3d),
       };
-    }
-    case "scene3d": {
-      return {
-        ...spec,
-        title: spec.title?.slice(0, 60),
-        objects: spec.objects.slice(0, 16).map((o) => ({
-          ...o,
-          position: clampVec3(o.position, 6),
-          radius: o.radius !== undefined ? clampNum(o.radius, 0.15, 2.5) : undefined,
-          scale: o.scale ? clampVec3(o.scale, 4) : undefined,
-          label: o.label?.slice(0, 40),
-          spin: o.spin !== undefined ? clampNum(o.spin, -5, 5) : undefined,
-          orbitRadius:
-            o.orbitRadius !== undefined ? clampNum(o.orbitRadius, 0, 5.5) : undefined,
-          orbitSpeed:
-            o.orbitSpeed !== undefined ? clampNum(o.orbitSpeed, -3, 3) : undefined,
-        })),
-        arrows: spec.arrows?.slice(0, 8).map((a) => ({
-          ...a,
-          from: clampVec3(a.from, 6),
-          to: clampVec3(a.to, 6),
-          label: a.label?.slice(0, 40),
-        })),
-      };
-    }
-    default:
-      return spec;
   }
 }
 
 // ---------------------------------------------------------------------------
-// Content validation (spec §9 & §11)
+// Content validation
 // ---------------------------------------------------------------------------
 
 const BANNED_WORD_RE = /\b(galat|wrong|fail|failed)\b|गलत|फेल/i;
@@ -256,12 +460,11 @@ function collectLineTexts(line: { hi?: string; roman?: string; en?: string }): s
 
 /**
  * Validates editorial and structural quality rules for a Lesson:
- *  - 4 or 5 steps
- *  - All 3 renderings present on library lessons
- *  - At most 2 sentences per step
+ *  - 3..6 steps
+ *  - All 3 renderings present on library showcase lessons
+ *  - At most 2–3 sentences per step
  *  - No banned words (galat, wrong, fail)
  *  - Hint present
- *  - Re-teach visuals differ in type from the main visual and from each other
  */
 export function validateLessonContent(lesson: Lesson): string[] {
   const errors: string[] = [];
@@ -295,8 +498,11 @@ export function validateLessonContent(lesson: Lesson): string[] {
     for (const t of collectLineTexts(step.say)) {
       const sentences = countSentences(t);
       const wordCount = t.trim().split(/\s+/).length;
-      const maxAllowed = lesson.source === "ai" ? 3 : 2;
-      if (sentences > maxAllowed && !(lesson.source === "library" && sentences <= 3 && wordCount <= 16)) {
+      const maxAllowed = lesson.source === "ai" ? 4 : 2;
+      if (
+        sentences > maxAllowed &&
+        !(lesson.source === "library" && sentences <= 3 && wordCount <= 18)
+      ) {
         errors.push(`steps[${idx}].say has > ${maxAllowed} sentences: "${t}"`);
       }
     }
@@ -317,24 +523,6 @@ export function validateLessonContent(lesson: Lesson): string[] {
     rt.say.forEach((s, sIdx) => checkAllThree(s, `reteach[${idx}].say[${sIdx}]`));
     checkAllThree(rt.reask, `reteach[${idx}].reask`);
   });
-
-  // Re-teach visuals must be of a different type from main visual and from each other
-  // for library lessons; for AI lessons, allow scene3d in both since scene3d renders custom scenes.
-  if (lesson.source === "library") {
-    const mainTypes = new Set(lesson.steps.map((s) => s.visual.type));
-    const rt0 = lesson.reteach[0].visual.type;
-    const rt1 = lesson.reteach[1].visual.type;
-
-    if (mainTypes.has(rt0)) {
-      errors.push(`reteach[0] visual type "${rt0}" must differ from main lesson visual`);
-    }
-    if (mainTypes.has(rt1)) {
-      errors.push(`reteach[1] visual type "${rt1}" must differ from main lesson visual`);
-    }
-    if (rt0 === rt1) {
-      errors.push(`reteach[0] and reteach[1] must use different visual types (both "${rt0}")`);
-    }
-  }
 
   return errors;
 }

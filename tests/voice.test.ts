@@ -15,6 +15,8 @@ describe("isEcho", () => {
     expect(isEcho("haan", "नमस्ते आज क्या सीखना है")).toBe(true);
     expect(isEcho("hello", "नमस्ते आज क्या सीखना है")).toBe(true);
     expect(isEcho("solar system", "नमस्ते आज क्या सीखना है")).toBe(false);
+    expect(isEcho("hello", "नमस्ते आज क्या सीखना है")).toBe(true);
+    expect(isEcho("solar system", "नमस्ते आज क्या सीखना है")).toBe(false);
   });
 
   it("returns true when majority of words match the spoken line", () => {

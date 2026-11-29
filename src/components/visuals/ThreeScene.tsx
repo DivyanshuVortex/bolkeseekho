@@ -1,22 +1,29 @@
 "use client";
 // components/visuals/ThreeScene.tsx
-// Dual-backend interactive Three.js 3D visual engine:
-//   1) Full THREE.WebGLRenderer with procedural textures when WebGL is enabled.
-//   2) Rich Three.js PerspectiveCamera + Vector3.project() 3D Canvas Diorama Renderer
-//      when WebGL is disabled in Chrome (zero console errors, realistic 3D scenes + drag rotate!).
+// Generic Dual-Backend Interactive Three.js 3D Engine (zero topic-specific presets):
+//   1) Full THREE.WebGLRenderer with procedural textures, rotated meshes, tubes, & particles.
+//   2) True Perspective-Projected Software 3D Canvas Renderer powered by Three.js Matrix4 +
+//      Vector3.project() with face depth sorting & lighting when WebGL is disabled.
 
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
-import type { Scene3DObject, VisualSpec } from "@/lib/types";
+import type {
+  Diagram2DSpec,
+  Scene3DObject,
+  Scene3DParticleSystem,
+  Scene3DSpec,
+  VisualSpec,
+} from "@/lib/types";
 import { clampVisualSpec } from "@/lib/lessons/schema";
 
 export interface ThreeSceneProps {
   spec: VisualSpec | null;
   onFallback?: () => void;
+  onSelectLabel?: (label: string) => void;
 }
 
 // ---------------------------------------------------------------------------
-// Procedural realistic CanvasTextures for WebGL
+// Procedural Textures for WebGL
 // ---------------------------------------------------------------------------
 
 function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTexture {
@@ -58,21 +65,19 @@ function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTextu
         ctx.fillStyle = bands[i % bands.length]!;
         ctx.fillRect(0, i * 13, 256, 13);
       }
-    } else if (kind === "pizza") {
-      ctx.fillStyle = "#fde047";
-      ctx.fillRect(0, 0, 256, 128);
-      ctx.fillStyle = "#dc2626";
-      for (let i = 0; i < 12; i++) {
-        ctx.beginPath();
-        ctx.arc((i * 53 + 20) % 240, (i * 37 + 18) % 110, 11, 0, Math.PI * 2);
-        ctx.fill();
+    } else if (kind === "striped") {
+      ctx.fillStyle = "rgba(255,255,255,0.22)";
+      for (let i = 0; i < 8; i++) {
+        ctx.fillRect(i * 32, 0, 12, 128);
       }
-    } else if (kind === "chocolate") {
-      ctx.fillStyle = "#5c3317";
+    } else if (kind === "metallic") {
+      const grad = ctx.createLinearGradient(0, 0, 256, 0);
+      grad.addColorStop(0, "#334155");
+      grad.addColorStop(0.45, baseHex);
+      grad.addColorStop(0.7, "#f8fafc");
+      grad.addColorStop(1, "#1e293b");
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 256, 128);
-      ctx.strokeStyle = "#3e1f0d";
-      ctx.lineWidth = 6;
-      ctx.strokeRect(4, 4, 248, 120);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -82,61 +87,53 @@ function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTextu
 
 function makeTextSprite(text: string, color = "#fef3c7"): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 280;
+  canvas.width = 300;
   canvas.height = 88;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
     ctx.beginPath();
-    ctx.roundRect(12, 12, 256, 64, 18);
+    ctx.roundRect(10, 12, 280, 64, 18);
     ctx.fill();
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.75)";
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.78)";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.fillStyle = color;
-    ctx.font = "bold 30px system-ui, sans-serif";
+    ctx.font = "bold 28px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text.slice(0, 22), 140, 45);
+    ctx.fillText(text.slice(0, 24), 150, 44);
   }
   const tex = new THREE.CanvasTexture(canvas);
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-  const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(2.3, 0.74, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
+  );
+  sprite.scale.set(2.3, 0.68, 1);
   return sprite;
 }
 
-function hasWebGL(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    return Boolean(
-      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
-        canvas.getContext("webgl", { failIfMajorPerformanceCaveat: false }) ||
-        canvas.getContext("experimental-webgl")
-    );
-  } catch {
-    return false;
-  }
-}
-
 // ---------------------------------------------------------------------------
-// Blueprint Types (for Orbit, scene3d, and WebGL)
+// Generic Blueprint Builder
 // ---------------------------------------------------------------------------
 
 interface RenderEntity {
-  kind: "sphere" | "box" | "cylinder" | "cone" | "torus";
+  id: string;
+  kind: Scene3DObject["shape"];
   pos: THREE.Vector3;
+  rot: THREE.Euler;
   radius: number;
   scale: [number, number, number];
+  points?: THREE.Vector3[];
   color: string;
   texture?: string;
   ringColor?: string;
   label?: string;
-  dimmed?: boolean;
   emissive?: boolean;
   bob?: boolean;
   bobPhase?: number;
+  spin?: number;
   orbitRadius?: number;
   orbitSpeed?: number;
   orbitAngle?: number;
@@ -152,35 +149,121 @@ interface RenderArrow {
 interface BuiltBlueprint {
   entities: RenderEntity[];
   arrows: RenderArrow[];
-  orbitRings: Array<{ r: number; dimmed?: boolean }>;
+  particles: Scene3DParticleSystem[];
+  orbitRings: Array<{ r: number }>;
   title?: string;
+  theme: "space" | "sky" | "lab" | "studio";
   cameraPos: [number, number, number];
 }
 
+function diagram2dToScene3D(d2: Diagram2DSpec): Scene3DSpec {
+  const toX = (px: number) => ((px - 480) / 960) * 6.8;
+  const toY = (py: number) => -((py - 270) / 540) * 4.0;
+  const objects: Scene3DObject[] = [];
+  const arrows: Scene3DSpec["arrows"] = [];
+
+  d2.elements.slice(0, 20).forEach((el, idx) => {
+    if (el.kind === "rect") {
+      objects.push({
+        id: `d2-r-${idx}`,
+        shape: "box",
+        position: [toX(el.x + el.w / 2), toY(el.y + el.h / 2), 0],
+        scale: [Math.max(0.35, (el.w / 960) * 6.5), Math.max(0.3, (el.h / 540) * 3.8), 0.5],
+        color: el.fill,
+        label: el.label,
+      });
+    } else if (el.kind === "circle" || el.kind === "ellipse") {
+      const r = el.kind === "circle" ? el.r : (el.rx + el.ry) / 2;
+      objects.push({
+        id: `d2-c-${idx}`,
+        shape: "sphere",
+        position: [toX(el.cx), toY(el.cy), 0.1],
+        radius: Math.max(0.18, (r / 540) * 3.2),
+        color: el.fill === "none" ? el.stroke ?? "#64748b" : el.fill,
+        texture: el.kind === "circle" && el.glow ? "glow" : "solid",
+        label: el.label,
+      });
+    } else if (el.kind === "wedge") {
+      objects.push({
+        id: `d2-w-${idx}`,
+        shape: "cylinder",
+        position: [toX(el.cx), toY(el.cy), 0],
+        radius: Math.max(0.25, (el.r / 540) * 2.6),
+        scale: [1, 0.25, 1],
+        color: el.fill,
+        label: el.label,
+      });
+    } else if (el.kind === "arrow") {
+      arrows.push({
+        from: [toX(el.x1), toY(el.y1), 0.25],
+        to: [toX(el.x2), toY(el.y2), 0.25],
+        color: el.color,
+        label: el.label,
+      });
+    }
+  });
+
+  if (objects.length === 0) {
+    objects.push({
+      id: "d2-fallback",
+      shape: "sphere",
+      position: [0, 0, 0],
+      radius: 0.9,
+      color: "#6366f1",
+      label: d2.title ?? "Concept",
+    });
+  }
+
+  return {
+    type: "scene3d",
+    theme: d2.theme === "warm" || d2.theme === "blueprint" ? "studio" : d2.theme ?? "studio",
+    title: d2.title,
+    objects,
+    arrows,
+  };
+}
+
+function extractScene3D(spec: VisualSpec | null): Scene3DSpec | null {
+  if (!spec) return null;
+  const clamped = clampVisualSpec(spec);
+  if (clamped.type === "bundle") return clamped.scene3d;
+  if (clamped.type === "scene3d") return clamped;
+  return diagram2dToScene3D(clamped);
+}
+
 function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
-  if (!spec) {
+  const s3d = extractScene3D(spec);
+  if (!s3d) {
+    // Idle stage globe when no lesson is active yet
     return {
-      cameraPos: [0, 2.8, 7.6],
-      orbitRings: [{ r: 2.35 }],
+      cameraPos: [0, 2.4, 7.2],
+      theme: "space",
+      orbitRings: [{ r: 2.3 }],
+      particles: [],
       entities: [
         {
+          id: "globe",
           kind: "sphere",
           pos: new THREE.Vector3(0, 0, 0),
-          radius: 1.45,
+          rot: new THREE.Euler(0.15, 0, 0),
+          radius: 1.4,
           scale: [1, 1, 1],
           color: "#0284c7",
           texture: "earth",
+          spin: 0.4,
           label: "BolKeSeekho 3D",
         },
         {
+          id: "moon",
           kind: "sphere",
-          pos: new THREE.Vector3(2.35, 0, 0),
-          radius: 0.3,
+          pos: new THREE.Vector3(2.3, 0.25, 0),
+          rot: new THREE.Euler(0, 0, 0),
+          radius: 0.28,
           scale: [1, 1, 1],
           color: "#fef3c7",
           emissive: true,
-          orbitRadius: 2.35,
-          orbitSpeed: 0.75,
+          orbitRadius: 2.3,
+          orbitSpeed: 0.65,
           orbitAngle: 0.5,
         },
       ],
@@ -188,89 +271,70 @@ function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
     };
   }
 
-  const s = clampVisualSpec(spec);
-
-  if (s.type === "orbit") {
-    const planets = [
-      { name: "Mercury", r: 1.15, size: 0.16, color: "#cbd5e1", speed: 1.4, angle: 0.4, tex: "solid" },
-      { name: "Venus", r: 1.58, size: 0.23, color: "#fde68a", speed: 1.05, angle: 1.9, tex: "banded" },
-      { name: "Earth", r: 2.08, size: 0.27, color: "#38bdf8", speed: 0.8, angle: 3.1, tex: "earth" },
-      { name: "Mars", r: 2.58, size: 0.2, color: "#ef4444", speed: 0.62, angle: 4.5, tex: "solid" },
-      { name: "Jupiter", r: 3.3, size: 0.48, color: "#fb923c", speed: 0.4, angle: 0.9, tex: "banded" },
-      { name: "Saturn", r: 4.15, size: 0.39, color: "#fcd34d", speed: 0.28, angle: 2.6, tex: "banded", ring: "#fef3c7" },
-      { name: "Uranus", r: 4.85, size: 0.28, color: "#67e8f9", speed: 0.2, angle: 4.0, tex: "solid" },
-      { name: "Neptune", r: 5.45, size: 0.27, color: "#3b82f6", speed: 0.15, angle: 5.4, tex: "solid" },
-    ];
-    const entities: RenderEntity[] = [
-      {
-        kind: "sphere",
-        pos: new THREE.Vector3(0, 0, 0),
-        radius: 0.68,
-        scale: [1, 1, 1],
-        color: "#fbbf24",
-        texture: "sun",
-        emissive: true,
-        label: s.labels ? "Sun" : undefined,
-      },
-    ];
-    const orbitRings: Array<{ r: number; dimmed?: boolean }> = [];
-    for (const p of planets) {
-      const dimmed =
-        (s.focus === "sun" && p.name !== "Mercury") ||
-        (s.focus === "earth" && p.name !== "Earth");
-      orbitRings.push({ r: p.r, dimmed });
-      entities.push({
-        kind: "sphere",
-        pos: new THREE.Vector3(Math.cos(p.angle) * p.r, 0, Math.sin(p.angle) * p.r),
-        radius: p.size,
-        scale: [1, 1, 1],
-        color: p.color,
-        texture: p.tex,
-        ringColor: p.ring,
-        dimmed,
-        label: s.labels && (!dimmed || s.focus === "all") ? p.name : undefined,
-        orbitRadius: p.r,
-        orbitSpeed: p.speed,
-        orbitAngle: p.angle,
-      });
+  const orbitRingsMap = new Map<number, { r: number }>();
+  const entities: RenderEntity[] = s3d.objects.map((o: Scene3DObject, idx: number) => {
+    if (o.orbitRadius && o.orbitRadius > 0.1) {
+      const key = Number(o.orbitRadius.toFixed(2));
+      if (!orbitRingsMap.has(key)) orbitRingsMap.set(key, { r: o.orbitRadius });
     }
-    return { cameraPos: [0, 5.0, 9.6], entities, arrows: [], orbitRings };
-  }
-
-  if (s.type === "scene3d") {
-    const entities: RenderEntity[] = s.objects.map((o: Scene3DObject, idx: number) => ({
+    return {
+      id: o.id,
       kind: o.shape,
       pos: new THREE.Vector3(o.position[0], o.position[1], o.position[2]),
+      rot: new THREE.Euler(
+        o.rotation?.[0] ?? 0,
+        o.rotation?.[1] ?? 0,
+        o.rotation?.[2] ?? 0
+      ),
       radius: o.radius ?? 0.55,
       scale: o.scale ?? [1, 1, 1],
+      points: o.points?.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
       color: o.color,
       texture: o.texture,
       ringColor: o.ringColor,
       label: o.label,
+      spin: o.spin,
       bob: o.bob,
       bobPhase: idx * 0.6,
       emissive: o.texture === "sun" || o.texture === "glow",
       orbitRadius: o.orbitRadius,
       orbitSpeed: o.orbitSpeed,
-      orbitAngle: idx * 1.1,
-    }));
-    const arrows: RenderArrow[] = (s.arrows ?? []).map((a) => ({
-      from: new THREE.Vector3(a.from[0], a.from[1], a.from[2]),
-      to: new THREE.Vector3(a.to[0], a.to[1], a.to[2]),
-      color: a.color ?? "#fbbf24",
-      label: a.label,
-    }));
-    return { cameraPos: [0, 3.2, 8.6], entities, arrows, orbitRings: [], title: s.title };
-  }
+      orbitAngle: idx * 1.15,
+    };
+  });
 
-  return { cameraPos: [0, 3.2, 8.2], entities: [], arrows: [], orbitRings: [] };
+  const arrows: RenderArrow[] = (s3d.arrows ?? []).map((a) => ({
+    from: new THREE.Vector3(a.from[0], a.from[1], a.from[2]),
+    to: new THREE.Vector3(a.to[0], a.to[1], a.to[2]),
+    color: a.color ?? "#fbbf24",
+    label: a.label,
+  }));
+
+  return {
+    cameraPos: [0, 3.0, 8.8],
+    theme: s3d.theme ?? "studio",
+    orbitRings: Array.from(orbitRingsMap.values()),
+    particles: s3d.particles ?? [],
+    entities,
+    arrows,
+    title: s3d.title,
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Realistic 3D Projected Diorama Renderer (Three.js PerspectiveCamera + Canvas2D)
+// Color & Lighting Helpers for True Software 3D Projection
 // ---------------------------------------------------------------------------
 
-type Projector = (x: number, y: number, z: number) => { x: number; y: number; dist: number };
+function shadeHex(hex: string, factor: number): string {
+  const c = new THREE.Color(hex);
+  const f = Math.max(0.18, Math.min(1.35, factor));
+  const r = Math.min(255, Math.round(c.r * 255 * f));
+  const g = Math.min(255, Math.round(c.g * 255 * f));
+  const b = Math.min(255, Math.round(c.b * 255 * f));
+  return `rgb(${r},${g},${b})`;
+}
+
+const LIGHT_DIR = new THREE.Vector3(0.45, 0.78, 0.55).normalize();
 
 function drawPillLabel(
   ctx: CanvasRenderingContext2D,
@@ -278,12 +342,12 @@ function drawPillLabel(
   x: number,
   y: number,
   color = "#fef3c7",
-  border = "rgba(245, 158, 11, 0.7)"
+  border = "rgba(245, 158, 11, 0.75)"
 ) {
   ctx.save();
   ctx.font = "bold 12px system-ui, sans-serif";
-  const tw = ctx.measureText(text).width + 16;
-  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  const tw = Math.min(220, ctx.measureText(text).width + 18);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
   ctx.beginPath();
   ctx.roundRect(x - tw / 2, y - 12, tw, 24, 9);
   ctx.fill();
@@ -297,614 +361,31 @@ function drawPillLabel(
   ctx.restore();
 }
 
-function drawWaterCycleDiorama(
-  ctx: CanvasRenderingContext2D,
-  proj: Projector,
-  w: number,
-  h: number,
-  t: number,
-  stage: "evaporation" | "condensation" | "rain" | "all"
-) {
-  const showEvap = stage === "evaporation" || stage === "all";
-  const showCond = stage === "condensation" || stage === "all";
-  const showRain = stage === "rain" || stage === "all";
-
-  // Subtle sky glow
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "rgba(14, 116, 144, 0.22)");
-  sky.addColorStop(0.65, "rgba(15, 23, 42, 0.05)");
-  sky.addColorStop(1, "rgba(2, 6, 23, 0.45)");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-
-  // 3D Ground Slab (left sea + right green land)
-  const pFL = proj(-4.2, -1.6, 1.4);
-  const pFR = proj(4.2, -1.6, 1.4);
-  const pBR = proj(4.2, -1.6, -1.6);
-  const pBL = proj(-4.2, -1.6, -1.6);
-  const pMidF = proj(0.2, -1.6, 1.4);
-  const pMidB = proj(0.2, -1.6, -1.6);
-
-  // Sea polygon
-  const seaGrad = ctx.createLinearGradient(pBL.x, pBL.y, pMidF.x, pMidF.y);
-  seaGrad.addColorStop(0, "#0369a1");
-  seaGrad.addColorStop(1, "#0ea5e9");
-  ctx.fillStyle = seaGrad;
-  ctx.beginPath();
-  ctx.moveTo(pFL.x, pFL.y);
-  ctx.lineTo(pMidF.x, pMidF.y);
-  ctx.lineTo(pMidB.x, pMidB.y);
-  ctx.lineTo(pBL.x, pBL.y);
-  ctx.closePath();
-  ctx.fill();
-
-  // Sea front thickness
-  ctx.fillStyle = "#075985";
-  ctx.beginPath();
-  ctx.moveTo(pFL.x, pFL.y);
-  ctx.lineTo(pMidF.x, pMidF.y);
-  ctx.lineTo(pMidF.x, pMidF.y + 22);
-  ctx.lineTo(pFL.x, pFL.y + 22);
-  ctx.closePath();
-  ctx.fill();
-
-  // Animated sea wave highlights
-  ctx.strokeStyle = "rgba(186, 230, 253, 0.55)";
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i++) {
-    const wp1 = proj(-3.4 + i * 0.2, -1.55, -0.8 + i * 0.75);
-    const wp2 = proj(-0.4, -1.55, -0.8 + i * 0.75);
-    const shift = Math.sin(t * 2 + i) * 6;
-    ctx.beginPath();
-    ctx.moveTo(wp1.x, wp1.y);
-    ctx.quadraticCurveTo((wp1.x + wp2.x) / 2, wp1.y - 5 + shift, wp2.x, wp2.y);
-    ctx.stroke();
-  }
-
-  // Green Valley Base
-  const landGrad = ctx.createLinearGradient(pMidB.x, pMidB.y, pFR.x, pFR.y);
-  landGrad.addColorStop(0, "#15803d");
-  landGrad.addColorStop(1, "#22c55e");
-  ctx.fillStyle = landGrad;
-  ctx.beginPath();
-  ctx.moveTo(pMidF.x, pMidF.y);
-  ctx.lineTo(pFR.x, pFR.y);
-  ctx.lineTo(pBR.x, pBR.y);
-  ctx.lineTo(pMidB.x, pMidB.y);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = "#14532d";
-  ctx.beginPath();
-  ctx.moveTo(pMidF.x, pMidF.y);
-  ctx.lineTo(pFR.x, pFR.y);
-  ctx.lineTo(pFR.x, pFR.y + 22);
-  ctx.lineTo(pMidF.x, pMidF.y + 22);
-  ctx.closePath();
-  ctx.fill();
-
-  // Layered 3D Mountain Peaks (lit side + shaded side + snow cap)
-  const peaks = [
-    { x: 1.9, z: -0.6, h: 2.3, w: 1.5, c1: "#16a34a", c2: "#14532d" },
-    { x: 3.0, z: -0.2, h: 2.8, w: 1.65, c1: "#22c55e", c2: "#166534" },
-  ];
-  for (const pk of peaks) {
-    const top = proj(pk.x, -1.6 + pk.h, pk.z);
-    const left = proj(pk.x - pk.w, -1.6, pk.z + 0.5);
-    const mid = proj(pk.x, -1.6, pk.z + 0.9);
-    const right = proj(pk.x + pk.w, -1.6, pk.z + 0.2);
-
-    ctx.fillStyle = pk.c1;
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(left.x, left.y);
-    ctx.lineTo(mid.x, mid.y);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = pk.c2;
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(mid.x, mid.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Snow cap
-    ctx.fillStyle = "#f1f5f9";
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(top.x + (left.x - top.x) * 0.28, top.y + (left.y - top.y) * 0.28);
-    ctx.lineTo(top.x + (mid.x - top.x) * 0.24, top.y + (mid.y - top.y) * 0.24);
-    ctx.lineTo(top.x + (right.x - top.x) * 0.28, top.y + (right.y - top.y) * 0.28);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Winding river from mountain down to the sea
-  const r1 = proj(2.2, -1.5, 0.2);
-  const r2 = proj(1.2, -1.55, 0.5);
-  const r3 = proj(0.2, -1.58, 0.2);
-  ctx.strokeStyle = "#38bdf8";
-  ctx.lineWidth = 7;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(r1.x, r1.y);
-  ctx.quadraticCurveTo(r2.x, r2.y, r3.x, r3.y);
-  ctx.stroke();
-
-  // Glowing Sun with rays
-  const sunP = proj(-2.8, 2.1, -0.5);
-  const sunR = Math.max(24, (h * 0.42) / Math.max(1, sunP.dist) * 8);
-  const glow = ctx.createRadialGradient(sunP.x, sunP.y, sunR * 0.3, sunP.x, sunP.y, sunR * 2.5);
-  glow.addColorStop(0, "rgba(253, 224, 71, 0.9)");
-  glow.addColorStop(0.5, "rgba(245, 158, 11, 0.3)");
-  glow.addColorStop(1, "rgba(245, 158, 11, 0)");
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(sunP.x, sunP.y, sunR * 2.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  const sunBall = ctx.createRadialGradient(sunP.x - sunR * 0.25, sunP.y - sunR * 0.25, 4, sunP.x, sunP.y, sunR);
-  sunBall.addColorStop(0, "#fef9c3");
-  sunBall.addColorStop(0.5, "#fbbf24");
-  sunBall.addColorStop(1, "#ea580c");
-  ctx.fillStyle = sunBall;
-  ctx.beginPath();
-  ctx.arc(sunP.x, sunP.y, sunR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Fluffy multi-puff 3D Cloud
-  const cloudPuffs = [
-    [-0.9, 1.9, 0, 0.55],
-    [-0.35, 2.25, 0.1, 0.72],
-    [0.3, 2.2, 0.05, 0.68],
-    [0.9, 1.9, 0, 0.54],
-    [0.0, 1.85, 0.2, 0.62],
-  ];
-  const cloudBaseColor = showRain ? "#94a3b8" : "#e2e8f0";
-  const cloudAlpha = showCond || showRain ? 1 : 0.65;
-  ctx.save();
-  ctx.globalAlpha = cloudAlpha;
-  for (const [cx, cy, cz, cr] of cloudPuffs) {
-    const cp = proj(cx + 1.5, cy, cz);
-    const pr = (h * 0.52) / Math.max(1, cp.dist) * cr * 2.2;
-    const cg = ctx.createRadialGradient(cp.x - pr * 0.25, cp.y - pr * 0.3, pr * 0.1, cp.x, cp.y, pr);
-    cg.addColorStop(0, "#ffffff");
-    cg.addColorStop(0.7, cloudBaseColor);
-    cg.addColorStop(1, "#64748b");
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(cp.x, cp.y, pr, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Animated Evaporation wisps rising from sea
-  if (showEvap) {
-    for (let i = 0; i < 4; i++) {
-      const phase = (t * 0.6 + i * 0.25) % 1;
-      const wx = -2.6 + i * 0.7;
-      const wy = -1.3 + phase * 2.8;
-      const wp = proj(wx, wy, 0);
-      ctx.save();
-      ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.85;
-      ctx.strokeStyle = "#7dd3fc";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(wp.x, wp.y + 18);
-      ctx.quadraticCurveTo(wp.x - 8, wp.y + 8, wp.x + 4, wp.y - 6);
-      ctx.quadraticCurveTo(wp.x + 10, wp.y - 16, wp.x, wp.y - 24);
-      ctx.stroke();
-      ctx.restore();
-    }
-    const lbl = proj(-1.7, 0.3, 0);
-    drawPillLabel(ctx, "Evaporation ↑", lbl.x, lbl.y, "#7dd3fc", "#0284c7");
-  }
-
-  // Condensation flow arrow
-  if (showCond) {
-    const c1 = proj(-0.6, 1.9, 0);
-    const c2 = proj(0.55, 2.0, 0);
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(c1.x, c1.y);
-    ctx.lineTo(c2.x, c2.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const lbl = proj(1.5, 2.8, 0);
-    drawPillLabel(ctx, "Condensation (Clouds)", lbl.x, lbl.y, "#fef08a", "#eab308");
-  }
-
-  // Animated Rain streaks falling onto mountains
-  if (showRain) {
-    ctx.strokeStyle = "#60a5fa";
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = "round";
-    for (let i = 0; i < 10; i++) {
-      const phase = (t * 1.4 + i * 0.17) % 1;
-      const rx = 0.7 + (i % 5) * 0.42;
-      const ry = 1.4 - phase * 2.4;
-      const rp = proj(rx, ry, 0.2);
-      ctx.save();
-      ctx.globalAlpha = Math.sin(phase * Math.PI);
-      ctx.beginPath();
-      ctx.moveTo(rp.x, rp.y);
-      ctx.lineTo(rp.x - 4, rp.y + 16);
-      ctx.stroke();
-      ctx.restore();
-    }
-    const lbl = proj(1.7, 0.4, 0.4);
-    drawPillLabel(ctx, "Rain ↓", lbl.x, lbl.y, "#93c5fd", "#3b82f6");
-  }
-
-  const seaLbl = proj(-1.9, -1.65, 1.1);
-  drawPillLabel(ctx, "Sea", seaLbl.x, seaLbl.y + 12, "#bae6fd", "#0284c7");
-}
-
-function drawPizzaDiorama(
-  ctx: CanvasRenderingContext2D,
-  proj: Projector,
-  t: number,
-  slices: number,
-  lit: number[],
-  label?: string
-) {
-  const litSet = new Set(lit);
-  const r = 2.35;
-  const boardR = 2.75;
-
-  // Wooden board shadow & disc
-  ctx.fillStyle = "#451a03";
-  ctx.beginPath();
-  for (let i = 0; i <= 40; i++) {
-    const a = (i / 40) * Math.PI * 2;
-    const pt = proj(Math.cos(a) * boardR, -0.25, Math.sin(a) * boardR);
-    if (i === 0) ctx.moveTo(pt.x, pt.y);
-    else ctx.lineTo(pt.x, pt.y);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  const drawSector = (idx: number, yOff: number, pull: number) => {
-    const start = (idx / slices) * Math.PI * 2;
-    const end = ((idx + 1) / slices) * Math.PI * 2;
-    const mid = (start + end) / 2;
-    const dx = Math.cos(mid) * pull;
-    const dz = Math.sin(mid) * pull;
-    const isLit = litSet.has(idx);
-
-    const center = proj(dx, yOff, dz);
-    const segs = slices === 1 ? 36 : Math.max(8, Math.ceil(36 / slices));
-
-    // Extruded crust outer skirt
-    ctx.fillStyle = isLit ? "#d97706" : "#92400e";
-    ctx.beginPath();
-    for (let s = 0; s <= segs; s++) {
-      const a = start + (s / segs) * (end - start);
-      const pt = proj(dx + Math.cos(a) * r, yOff - 0.16, dz + Math.sin(a) * r);
-      if (s === 0) ctx.moveTo(pt.x, pt.y);
-      else ctx.lineTo(pt.x, pt.y);
-    }
-    for (let s = segs; s >= 0; s--) {
-      const a = start + (s / segs) * (end - start);
-      const pt = proj(dx + Math.cos(a) * r, yOff, dz + Math.sin(a) * r);
-      ctx.lineTo(pt.x, pt.y);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // Top cheese wedge
-    ctx.fillStyle = isLit ? "#fbbf24" : "#fde68a";
-    ctx.strokeStyle = "#92400e";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    if (slices > 1) ctx.moveTo(center.x, center.y);
-    for (let s = 0; s <= segs; s++) {
-      const a = start + (s / segs) * (end - start);
-      const pt = proj(dx + Math.cos(a) * r, yOff, dz + Math.sin(a) * r);
-      if (slices === 1 && s === 0) ctx.moveTo(pt.x, pt.y);
-      else ctx.lineTo(pt.x, pt.y);
-    }
-    if (slices > 1) ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Crust rim highlight
-    ctx.strokeStyle = "#b45309";
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    for (let s = 0; s <= segs; s++) {
-      const a = start + (s / segs) * (end - start);
-      const pt = proj(dx + Math.cos(a) * (r * 0.94), yOff, dz + Math.sin(a) * (r * 0.94));
-      if (s === 0) ctx.moveTo(pt.x, pt.y);
-      else ctx.lineTo(pt.x, pt.y);
-    }
-    ctx.stroke();
-
-    // Pepperoni toppings
-    const pepOffsets = slices === 1 ? [0.45, 0.6, 0.35, 0.55] : [0.55];
-    pepOffsets.forEach((frac, k) => {
-      const pAng = slices === 1 ? k * 1.55 + 0.4 : mid;
-      const pp = proj(dx + Math.cos(pAng) * r * frac, yOff + 0.02, dz + Math.sin(pAng) * r * frac);
-      ctx.fillStyle = isLit ? "#b91c1c" : "#dc2626";
-      ctx.beginPath();
-      ctx.ellipse(pp.x, pp.y, 11, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  };
-
-  // Draw unlit slices first, then lifted lit slices on top
-  for (let i = 0; i < slices; i++) {
-    if (!litSet.has(i)) drawSector(i, 0, 0);
-  }
-  for (let i = 0; i < slices; i++) {
-    if (litSet.has(i)) {
-      const lift = 0.45 + Math.sin(t * 2.5 + i * 0.4) * 0.08;
-      drawSector(i, lift, 0.25);
-    }
-  }
-
-  if (label) {
-    const lblP = proj(0, 1.9, 0);
-    drawPillLabel(ctx, label, lblP.x, lblP.y, "#fef3c7", "#f59e0b");
-  }
-}
-
-function drawBarDiorama(
-  ctx: CanvasRenderingContext2D,
-  proj: Projector,
-  t: number,
-  parts: number,
-  lit: number[],
-  label?: string
-) {
-  const litSet = new Set(lit);
-  const cols = parts <= 8 ? parts : Math.ceil(parts / 2);
-  const rows = parts <= 8 ? 1 : 2;
-  const cw = Math.min(0.85, 5.2 / cols);
-  const gap = 0.1;
-  const totalW = cols * cw + (cols - 1) * gap;
-  const totalD = rows * 1.0 + (rows - 1) * gap;
-
-  const drawBlock = (idx: number) => {
-    const r = Math.floor(idx / cols);
-    const c = idx % cols;
-    const x = -totalW / 2 + cw / 2 + c * (cw + gap);
-    const z = -totalD / 2 + 0.5 + r * (1.0 + gap);
-    const isLit = litSet.has(idx);
-    const y = isLit ? 0.45 + Math.sin(t * 2.5 + idx * 0.4) * 0.06 : 0;
-    const hw = cw / 2;
-    const hd = 0.44;
-    const hh = 0.24;
-
-    const tl = proj(x - hw, y + hh, z - hd);
-    const tr = proj(x + hw, y + hh, z - hd);
-    const br = proj(x + hw, y + hh, z + hd);
-    const bl = proj(x - hw, y + hh, z + hd);
-    const fbl = proj(x - hw, y - hh, z + hd);
-    const fbr = proj(x + hw, y - hh, z + hd);
-
-    // Front face
-    ctx.fillStyle = isLit ? "#b45309" : "#3b2314";
-    ctx.beginPath();
-    ctx.moveTo(bl.x, bl.y);
-    ctx.lineTo(br.x, br.y);
-    ctx.lineTo(fbr.x, fbr.y);
-    ctx.lineTo(fbl.x, fbl.y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Top face
-    ctx.fillStyle = isLit ? "#fbbf24" : "#6b3e26";
-    ctx.strokeStyle = isLit ? "#fef3c7" : "#4a2a18";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(tl.x, tl.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(br.x, br.y);
-    ctx.lineTo(bl.x, bl.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  };
-
-  for (let i = 0; i < parts; i++) if (!litSet.has(i)) drawBlock(i);
-  for (let i = 0; i < parts; i++) if (litSet.has(i)) drawBlock(i);
-
-  if (label) {
-    const lblP = proj(0, 1.6, 0);
-    drawPillLabel(ctx, label, lblP.x, lblP.y, "#fef3c7", "#f59e0b");
-  }
-}
-
-function drawLeafDiorama(
-  ctx: CanvasRenderingContext2D,
-  proj: Projector,
-  t: number,
-  show: Array<"sun" | "water" | "co2" | "o2" | "glucose">
-) {
-  const active = new Set(show);
-
-  // Sun in corner
-  if (active.has("sun")) {
-    const sp = proj(-2.7, 2.0, -0.4);
-    const grad = ctx.createRadialGradient(sp.x, sp.y, 10, sp.x, sp.y, 58);
-    grad.addColorStop(0, "#fef08a");
-    grad.addColorStop(0.5, "rgba(251, 191, 36, 0.5)");
-    grad.addColorStop(1, "rgba(251, 191, 36, 0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, 58, 0, Math.PI * 2);
-    ctx.fill();
-    drawPillLabel(ctx, "Sunlight", sp.x, sp.y - 36, "#fef08a", "#eab308");
-  }
-
-  // Realistic 3D curved leaf projected
-  const tip = proj(2.2, 0.1, 0);
-  const base = proj(-1.8, -0.2, 0);
-  const topCtrl = proj(0.2, 1.25, -0.8);
-  const botCtrl = proj(0.2, -0.7, 1.1);
-  const stemEnd = proj(-2.8, -0.8, 0.2);
-
-  // Stem
-  ctx.strokeStyle = "#15803d";
-  ctx.lineWidth = 8;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(stemEnd.x, stemEnd.y);
-  ctx.lineTo(base.x, base.y);
-  ctx.stroke();
-
-  // Leaf blade
-  const leafGrad = ctx.createLinearGradient(base.x, base.y, tip.x, tip.y);
-  leafGrad.addColorStop(0, "#16a34a");
-  leafGrad.addColorStop(1, "#4ade80");
-  ctx.fillStyle = leafGrad;
-  ctx.strokeStyle = "#14532d";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(base.x, base.y);
-  ctx.quadraticCurveTo(topCtrl.x, topCtrl.y, tip.x, tip.y);
-  ctx.quadraticCurveTo(botCtrl.x, botCtrl.y, base.x, base.y);
-  ctx.fill();
-  ctx.stroke();
-
-  // Midrib vein
-  ctx.strokeStyle = "#bbf7d0";
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(base.x, base.y);
-  ctx.lineTo(tip.x, tip.y);
-  ctx.stroke();
-
-  if (active.has("water")) {
-    const wp = proj(-2.2, -0.6 + ((t * 0.5) % 1) * 0.5, 0.3);
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.arc(wp.x, wp.y, 10, 0, Math.PI * 2);
-    ctx.fill();
-    drawPillLabel(ctx, "Water", wp.x, wp.y + 24, "#bae6fd", "#0284c7");
-  }
-  if (active.has("co2")) {
-    const cp = proj(-1.5, 1.1, 0.6);
-    drawPillLabel(ctx, "CO₂ →", cp.x, cp.y, "#e2e8f0", "#64748b");
-  }
-  if (active.has("o2")) {
-    const op = proj(1.9, 1.2, 0.3);
-    drawPillLabel(ctx, "→ O₂", op.x, op.y, "#6ee7b7", "#10b981");
-  }
-  if (active.has("glucose")) {
-    const gp = proj(0.1, 0.2, 0.2);
-    drawPillLabel(ctx, "Food (Glucose)", gp.x, gp.y, "#fef08a", "#f59e0b");
-  }
-}
-
-function drawLightRayDiorama(
-  ctx: CanvasRenderingContext2D,
-  proj: Projector,
-  scene: "straight" | "shadow" | "mirror"
-) {
-  const t1 = proj(-3.1, 0, 0);
-  const t2 = proj(-2.1, 0, 0);
-  ctx.strokeStyle = "#64748b";
-  ctx.lineWidth = 22;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(t1.x, t1.y);
-  ctx.lineTo(t2.x, t2.y);
-  ctx.stroke();
-
-  if (scene === "straight") {
-    const end = proj(3.0, 0, 0);
-    ctx.strokeStyle = "rgba(253, 224, 71, 0.45)";
-    ctx.lineWidth = 28;
-    ctx.beginPath();
-    ctx.moveTo(t2.x, t2.y);
-    ctx.lineTo(end.x, end.y);
-    ctx.stroke();
-    ctx.strokeStyle = "#fef08a";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(t2.x, t2.y);
-    ctx.lineTo(end.x, end.y);
-    ctx.stroke();
-    drawPillLabel(ctx, "Straight Light Ray →", (t2.x + end.x) / 2, t2.y - 34, "#fef08a", "#eab308");
-  } else if (scene === "shadow") {
-    const wt = proj(2.7, 1.6, 0);
-    const wb = proj(2.7, -1.6, 0);
-    ctx.strokeStyle = "#94a3b8";
-    ctx.lineWidth = 20;
-    ctx.beginPath();
-    ctx.moveTo(wt.x, wt.y);
-    ctx.lineTo(wb.x, wb.y);
-    ctx.stroke();
-
-    const hand = proj(0, 0, 0);
-    ctx.fillStyle = "rgba(253, 224, 71, 0.25)";
-    ctx.beginPath();
-    ctx.moveTo(t2.x, t2.y);
-    ctx.lineTo(wt.x, wt.y);
-    ctx.lineTo(wb.x, wb.y);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "#020617";
-    ctx.beginPath();
-    ctx.moveTo(hand.x, hand.y - 30);
-    ctx.lineTo(wt.x, (wt.y + wb.y) / 2 - 55);
-    ctx.lineTo(wb.x, (wt.y + wb.y) / 2 + 55);
-    ctx.lineTo(hand.x, hand.y + 30);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "#fb923c";
-    ctx.beginPath();
-    ctx.roundRect(hand.x - 14, hand.y - 32, 28, 64, 12);
-    ctx.fill();
-    drawPillLabel(ctx, "Hand", hand.x, hand.y - 48, "#fed7aa", "#ea580c");
-    drawPillLabel(ctx, "Shadow", wt.x - 10, (wt.y + wb.y) / 2, "#cbd5e1", "#475569");
-  } else {
-    const m1 = proj(-1.8, -1.1, 0);
-    const m2 = proj(1.8, -1.1, 0);
-    const hit = proj(0, -1.1, 0);
-    const src = proj(-2.2, 1.4, 0);
-    const dst = proj(2.2, 1.4, 0);
-
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.moveTo(m1.x, m1.y);
-    ctx.lineTo(m2.x, m2.y);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(src.x, src.y);
-    ctx.lineTo(hit.x, hit.y);
-    ctx.stroke();
-
-    ctx.strokeStyle = "#f59e0b";
-    ctx.beginPath();
-    ctx.moveTo(hit.x, hit.y);
-    ctx.lineTo(dst.x, dst.y);
-    ctx.stroke();
-
-    drawPillLabel(ctx, "Mirror (Reflection)", hit.x, hit.y + 28, "#bae6fd", "#0284c7");
-  }
-}
-
 // ---------------------------------------------------------------------------
-// Software 3D Canvas Renderer powered by Three.js PerspectiveCamera + Vector3.project
+// Software 3D Canvas Renderer (True Polyhedron Faces, Elliptical Caps & Tubes)
 // ---------------------------------------------------------------------------
+
+const BOX_FACES: Array<[number, number, number, number]> = [
+  [0, 1, 2, 3], // back
+  [4, 5, 6, 7], // front
+  [0, 3, 7, 4], // left
+  [1, 2, 6, 5], // right
+  [3, 2, 6, 7], // top
+  [0, 1, 5, 4], // bottom
+];
+
+const WEDGE_FACES: number[][] = [
+  [0, 1, 2, 3], // bottom
+  [0, 1, 5, 4], // back vertical
+  [3, 2, 5, 4], // sloped top
+  [0, 3, 4], // left triangle
+  [1, 2, 5], // right triangle
+];
 
 function runSoftware3D(
   container: HTMLElement,
-  spec: VisualSpec | null,
-  blueprint: BuiltBlueprint
+  blueprint: BuiltBlueprint,
+  onSelectLabel?: (label: string) => void
 ): () => void {
   const canvas = document.createElement("canvas");
   canvas.style.width = "100%";
@@ -936,24 +417,43 @@ function runSoftware3D(
   ro.observe(container);
 
   let dragging = false;
+  let moved = false;
   let lastX = 0;
   let lastY = 0;
-  let rotY = 0;
-  let rotX = 0;
+  let rotY = 0.25;
+  let rotX = 0.12;
+
+  const hitBoxes: Array<{ label: string; x: number; y: number; r: number }> = [];
 
   const onDown = (e: PointerEvent) => {
     dragging = true;
+    moved = false;
     lastX = e.clientX;
     lastY = e.clientY;
   };
   const onMove = (e: PointerEvent) => {
     if (!dragging) return;
-    rotY += (e.clientX - lastX) * 0.009;
-    rotX = Math.max(-0.85, Math.min(0.85, rotX + (e.clientY - lastY) * 0.007));
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+    rotY += dx * 0.009;
+    rotX = Math.max(-0.9, Math.min(0.9, rotX + dy * 0.007));
     lastX = e.clientX;
     lastY = e.clientY;
   };
-  const onUp = () => {
+  const onUp = (e: PointerEvent) => {
+    if (dragging && !moved && onSelectLabel) {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      for (let i = hitBoxes.length - 1; i >= 0; i--) {
+        const hb = hitBoxes[i]!;
+        if (Math.hypot(px - hb.x, py - hb.y) <= hb.r + 18) {
+          onSelectLabel(hb.label);
+          break;
+        }
+      }
+    }
     dragging = false;
   };
   const onWheel = (e: WheelEvent) => {
@@ -966,19 +466,17 @@ function runSoftware3D(
   window.addEventListener("pointerup", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
 
-  const stars = Array.from({ length: 70 }, (_, i) => ({
+  const stars = Array.from({ length: 75 }, (_, i) => ({
     x: ((i * 73) % 100) / 100,
     y: ((i * 41) % 100) / 100,
-    r: 0.8 + (i % 3) * 0.5,
+    r: 0.7 + (i % 3) * 0.45,
   }));
 
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const startMs = performance.now();
   let rafId = 0;
-  const rotEuler = new THREE.Euler();
-  const rotMat = new THREE.Matrix4();
-
-  const clampedSpec = spec ? clampVisualSpec(spec) : null;
+  const sceneRotEuler = new THREE.Euler();
+  const sceneRotMat = new THREE.Matrix4();
 
   const drawFrame = () => {
     rafId = requestAnimationFrame(drawFrame);
@@ -991,21 +489,22 @@ function runSoftware3D(
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
 
-    const autoSpin =
+    const idleSpin =
       !dragging && blueprint.entities.every((e) => !e.orbitSpeed)
-        ? Math.sin(t * 0.35) * 0.1
+        ? Math.sin(t * 0.4) * 0.14
         : 0;
-    rotEuler.set(rotX, rotY + autoSpin, 0);
-    rotMat.makeRotationFromEuler(rotEuler);
+    sceneRotEuler.set(rotX, rotY + idleSpin, 0);
+    sceneRotMat.makeRotationFromEuler(sceneRotEuler);
 
-    const projectPoint = (x: number, y: number, z: number) => {
-      const vec = new THREE.Vector3(x, y, z).applyMatrix4(rotMat);
+    const projectVec = (v: THREE.Vector3) => {
+      const vec = v.clone().applyMatrix4(sceneRotMat);
       const dist = vec.distanceTo(camera.position);
-      vec.project(camera);
+      const p = vec.clone().project(camera);
       return {
-        x: (vec.x * 0.5 + 0.5) * w,
-        y: (-vec.y * 0.5 + 0.5) * h,
+        x: (p.x * 0.5 + 0.5) * w,
+        y: (-p.y * 0.5 + 0.5) * h,
         dist,
+        world: vec,
       };
     };
 
@@ -1013,171 +512,364 @@ function runSoftware3D(
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    // Specialized rich 3D dioramas for lesson visuals
-    if (clampedSpec?.type === "watercycle") {
-      drawWaterCycleDiorama(ctx, projectPoint, w, h, t, clampedSpec.stage);
-      ctx.restore();
-      return;
-    }
-    if (clampedSpec?.type === "pizza") {
-      drawPizzaDiorama(ctx, projectPoint, t, clampedSpec.slices, clampedSpec.lit, clampedSpec.label);
-      ctx.restore();
-      return;
-    }
-    if (clampedSpec?.type === "bar") {
-      drawBarDiorama(ctx, projectPoint, t, clampedSpec.parts, clampedSpec.lit, clampedSpec.label);
-      ctx.restore();
-      return;
-    }
-    if (clampedSpec?.type === "leaf") {
-      drawLeafDiorama(ctx, projectPoint, t, clampedSpec.show);
-      ctx.restore();
-      return;
-    }
-    if (clampedSpec?.type === "lightray") {
-      drawLightRayDiorama(ctx, projectPoint, clampedSpec.scene);
-      ctx.restore();
-      return;
-    }
-
-    // Starfield for space / scene3d / idle globe
-    ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
-    for (const st of stars) {
-      ctx.beginPath();
-      ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
-      ctx.fill();
+    // Theme background
+    if (blueprint.theme === "space") {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      for (const st of stars) {
+        ctx.beginPath();
+        ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle =
+        blueprint.theme === "lab"
+          ? "rgba(52, 211, 153, 0.1)"
+          : "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = 1;
+      for (let gx = -5; gx <= 5; gx += 1) {
+        const a = projectVec(new THREE.Vector3(gx, -2.1, -5));
+        const b = projectVec(new THREE.Vector3(gx, -2.1, 5));
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+      for (let gz = -5; gz <= 5; gz += 1) {
+        const a = projectVec(new THREE.Vector3(-5, -2.1, gz));
+        const b = projectVec(new THREE.Vector3(5, -2.1, gz));
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
     }
 
+    // Orbit rings
     for (const ring of blueprint.orbitRings) {
-      ctx.strokeStyle = ring.dimmed ? "rgba(51,65,85,0.3)" : "rgba(148,163,184,0.38)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "rgba(148,163,184,0.38)";
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      for (let i = 0; i <= 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const pt = projectPoint(Math.cos(a) * ring.r, 0, Math.sin(a) * ring.r);
+      for (let i = 0; i <= 56; i++) {
+        const a = (i / 56) * Math.PI * 2;
+        const pt = projectVec(new THREE.Vector3(Math.cos(a) * ring.r, 0, Math.sin(a) * ring.r));
         if (i === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
       }
       ctx.stroke();
     }
 
-    for (const arr of blueprint.arrows) {
-      const p1 = projectPoint(arr.from.x, arr.from.y, arr.from.z);
-      const p2 = projectPoint(arr.to.x, arr.to.y, arr.to.z);
-      ctx.strokeStyle = arr.color;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-      if (arr.label) {
-        drawPillLabel(ctx, arr.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 14, arr.color);
+    // Entities sorted back-to-front
+    hitBoxes.length = 0;
+    const sorted = blueprint.entities
+      .map((ent) => {
+        const wp = ent.pos.clone();
+        if (ent.orbitRadius && ent.orbitSpeed) {
+          const ang = (ent.orbitAngle ?? 0) + t * ent.orbitSpeed;
+          wp.set(Math.cos(ang) * ent.orbitRadius, wp.y, Math.sin(ang) * ent.orbitRadius);
+        }
+        if (ent.bob) wp.y += Math.sin(t * 2.3 + (ent.bobPhase ?? 0)) * 0.12;
+        const centerProj = projectVec(wp);
+        return { ent, wp, centerProj };
+      })
+      .sort((a, b) => b.centerProj.dist - a.centerProj.dist);
+
+    const drawRotatedPoly = (
+      vertsLocal: THREE.Vector3[],
+      faces: number[][],
+      wp: THREE.Vector3,
+      rot: THREE.Euler,
+      color: string,
+      glass = false
+    ) => {
+      const m = new THREE.Matrix4().makeRotationFromEuler(rot);
+      const worldVerts = vertsLocal.map((lv) => lv.clone().applyMatrix4(m).add(wp));
+      const projVerts = worldVerts.map(projectVec);
+
+      const faceList = faces
+        .map((idxs) => {
+          const pts = idxs.map((i) => projVerts[i]!);
+          const avgDist = pts.reduce((s, p) => s + p.dist, 0) / pts.length;
+          const v0 = pts[0]!.world;
+          const v1 = pts[1]!.world;
+          const v2 = pts[2]!.world;
+          const n = new THREE.Vector3()
+            .subVectors(v1, v0)
+            .cross(new THREE.Vector3().subVectors(v2, v0))
+            .normalize();
+          const light = 0.48 + Math.abs(n.dot(LIGHT_DIR)) * 0.58;
+          return { pts, avgDist, light };
+        })
+        .sort((a, b) => b.avgDist - a.avgDist);
+
+      for (const f of faceList) {
+        ctx.save();
+        ctx.globalAlpha = glass ? 0.45 : 0.96;
+        ctx.fillStyle = shadeHex(color, f.light);
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        f.pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
-    }
+    };
 
-    const projected = blueprint.entities.map((ent) => {
-      const wp = ent.pos.clone();
-      if (ent.orbitRadius && ent.orbitSpeed) {
-        const ang = (ent.orbitAngle ?? 0) + t * ent.orbitSpeed;
-        wp.set(Math.cos(ang) * ent.orbitRadius, wp.y, Math.sin(ang) * ent.orbitRadius);
-      }
-      if (ent.bob) wp.y += Math.sin(t * 2.4 + (ent.bobPhase ?? 0)) * 0.12;
-      const p = projectPoint(wp.x, wp.y, wp.z);
-      const pxPerUnit = (h * 0.85) / Math.max(1, p.dist);
-      return { ent, p, pxR: ent.radius * pxPerUnit, pxPerUnit };
-    });
+    for (const { ent, wp, centerProj } of sorted) {
+      const pxPerUnit = (h * 0.85) / Math.max(1, centerProj.dist);
+      const pxR = ent.radius * pxPerUnit;
+      const objRot = new THREE.Euler(
+        ent.rot.x,
+        ent.rot.y + (ent.spin ? t * ent.spin : 0),
+        ent.rot.z
+      );
 
-    projected.sort((a, b) => b.p.dist - a.p.dist);
-
-    for (const { ent, p, pxR, pxPerUnit } of projected) {
       ctx.save();
-      ctx.globalAlpha = ent.dimmed ? 0.28 : 1;
 
       if (ent.emissive) {
-        const glow = ctx.createRadialGradient(p.x, p.y, pxR * 0.3, p.x, p.y, pxR * 2.1);
+        const glow = ctx.createRadialGradient(
+          centerProj.x,
+          centerProj.y,
+          pxR * 0.25,
+          centerProj.x,
+          centerProj.y,
+          pxR * 2.1
+        );
         glow.addColorStop(0, ent.color);
         glow.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, pxR * 2.1, 0, Math.PI * 2);
+        ctx.arc(centerProj.x, centerProj.y, pxR * 2.1, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      const r = Math.max(6, pxR);
-      if (ent.kind === "box") {
-        const bw = Math.max(18, ent.scale[0] * pxPerUnit);
-        const bh = Math.max(18, ent.scale[1] * pxPerUnit);
-        const bg = ctx.createLinearGradient(p.x - bw / 2, p.y - bh / 2, p.x + bw / 2, p.y + bh / 2);
-        bg.addColorStop(0, ent.color);
-        bg.addColorStop(1, "#0f172a");
-        ctx.fillStyle = bg;
-        ctx.strokeStyle = "rgba(255,255,255,0.35)";
-        ctx.lineWidth = 2;
+      if (ent.kind === "box" || ent.kind === "plane") {
+        const hx = (ent.scale[0] || 1) * 0.5;
+        const hy = ent.kind === "plane" ? 0.04 : (ent.scale[1] || 1) * 0.5;
+        const hz = (ent.scale[2] || 1) * 0.5;
+        const local = [
+          new THREE.Vector3(-hx, -hy, -hz),
+          new THREE.Vector3(hx, -hy, -hz),
+          new THREE.Vector3(hx, hy, -hz),
+          new THREE.Vector3(-hx, hy, -hz),
+          new THREE.Vector3(-hx, -hy, hz),
+          new THREE.Vector3(hx, -hy, hz),
+          new THREE.Vector3(hx, hy, hz),
+          new THREE.Vector3(-hx, hy, hz),
+        ];
+        drawRotatedPoly(local, BOX_FACES, wp, objRot, ent.color, ent.texture === "glass");
+      } else if (ent.kind === "wedge") {
+        const hx = (ent.scale[0] || 1) * 0.5;
+        const hy = (ent.scale[1] || 1) * 0.5;
+        const hz = (ent.scale[2] || 1) * 0.5;
+        const local = [
+          new THREE.Vector3(-hx, -hy, -hz),
+          new THREE.Vector3(hx, -hy, -hz),
+          new THREE.Vector3(hx, -hy, hz),
+          new THREE.Vector3(-hx, -hy, hz),
+          new THREE.Vector3(-hx, hy, -hz),
+          new THREE.Vector3(hx, hy, -hz),
+        ];
+        drawRotatedPoly(local, WEDGE_FACES, wp, objRot, ent.color, ent.texture === "glass");
+      } else if (ent.kind === "cylinder" || ent.kind === "cone") {
+        const hh = (ent.scale[1] || 1) * 0.65;
+        const rad = ent.radius * (ent.scale[0] || 1);
+        const rotMatObj = new THREE.Matrix4().makeRotationFromEuler(objRot);
+        const topC = projectVec(new THREE.Vector3(0, hh, 0).applyMatrix4(rotMatObj).add(wp));
+        const botC = projectVec(new THREE.Vector3(0, -hh, 0).applyMatrix4(rotMatObj).add(wp));
+        const segs = 14;
+        const topRing: Array<{ x: number; y: number }> = [];
+        const botRing: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const rTop = ent.kind === "cone" ? 0.02 : rad;
+          const vt = new THREE.Vector3(Math.cos(a) * rTop, hh, Math.sin(a) * rTop)
+            .applyMatrix4(rotMatObj)
+            .add(wp);
+          const vb = new THREE.Vector3(Math.cos(a) * rad, -hh, Math.sin(a) * rad)
+            .applyMatrix4(rotMatObj)
+            .add(wp);
+          topRing.push(projectVec(vt));
+          botRing.push(projectVec(vb));
+        }
+
+        // Curved quads
+        for (let i = 0; i < segs; i++) {
+          const shade = 0.45 + 0.55 * Math.sin((i / segs) * Math.PI);
+          ctx.fillStyle = shadeHex(ent.color, shade);
+          ctx.beginPath();
+          ctx.moveTo(topRing[i]!.x, topRing[i]!.y);
+          ctx.lineTo(topRing[i + 1]!.x, topRing[i + 1]!.y);
+          ctx.lineTo(botRing[i + 1]!.x, botRing[i + 1]!.y);
+          ctx.lineTo(botRing[i]!.x, botRing[i]!.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Top cap
+        if (ent.kind === "cylinder" && topC.dist <= botC.dist + 0.5) {
+          ctx.fillStyle = shadeHex(ent.color, 1.15);
+          ctx.strokeStyle = "rgba(255,255,255,0.28)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          topRing.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else if (ent.kind === "torus") {
+        const rotMatObj = new THREE.Matrix4().makeRotationFromEuler(objRot);
+        ctx.strokeStyle = ent.color;
+        ctx.lineWidth = Math.max(5, pxPerUnit * 0.24);
         ctx.beginPath();
-        ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 8);
-        ctx.fill();
-        ctx.stroke();
-      } else if (ent.kind === "cylinder") {
-        const cw = Math.max(14, ent.radius * 2 * ent.scale[0] * pxPerUnit);
-        const ch = Math.max(22, ent.scale[1] * pxPerUnit * 1.4);
-        const cg = ctx.createLinearGradient(p.x - cw / 2, p.y, p.x + cw / 2, p.y);
-        cg.addColorStop(0, "#1e293b");
-        cg.addColorStop(0.35, ent.color);
-        cg.addColorStop(1, "#0f172a");
-        ctx.fillStyle = cg;
-        ctx.strokeStyle = "rgba(255,255,255,0.28)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(p.x - cw / 2, p.y - ch / 2, cw, ch, 6);
-        ctx.fill();
-        ctx.stroke();
-      } else if (ent.kind === "cone") {
-        const cr = Math.max(16, pxR * ent.scale[0]);
-        const ch = Math.max(24, pxR * ent.scale[1] * 1.6);
-        ctx.fillStyle = ent.color;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y - ch / 2);
-        ctx.lineTo(p.x - cr, p.y + ch / 2);
-        ctx.lineTo(p.x + cr, p.y + ch / 2);
+        for (let i = 0; i <= 40; i++) {
+          const a = (i / 40) * Math.PI * 2;
+          const v = new THREE.Vector3(Math.cos(a) * ent.radius, Math.sin(a) * ent.radius, 0)
+            .applyMatrix4(rotMatObj)
+            .add(wp);
+          const pt = projectVec(v);
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
         ctx.closePath();
-        ctx.fill();
+        ctx.stroke();
+      } else if (ent.kind === "tube" && ent.points && ent.points.length >= 2) {
+        ctx.strokeStyle = ent.color;
+        ctx.lineWidth = Math.max(4, ent.radius * pxPerUnit * 0.45);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ent.points.forEach((pt3, i) => {
+          const pp = projectVec(pt3.clone().add(wp));
+          if (i === 0) ctx.moveTo(pp.x, pp.y);
+          else ctx.lineTo(pp.x, pp.y);
+        });
+        ctx.stroke();
       } else {
-        const grad = ctx.createRadialGradient(p.x - r * 0.32, p.y - r * 0.32, r * 0.1, p.x, p.y, r);
+        const r = Math.max(6, pxR);
+        const grad = ctx.createRadialGradient(
+          centerProj.x - r * 0.32,
+          centerProj.y - r * 0.32,
+          r * 0.1,
+          centerProj.x,
+          centerProj.y,
+          r
+        );
         grad.addColorStop(0, "#ffffff");
         grad.addColorStop(0.28, ent.color);
         grad.addColorStop(1, "#090d16");
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.arc(centerProj.x, centerProj.y, r, 0, Math.PI * 2);
         ctx.fill();
 
         if (ent.texture === "earth") {
           ctx.fillStyle = "rgba(34, 197, 94, 0.72)";
           ctx.beginPath();
-          ctx.ellipse(p.x - r * 0.2, p.y - r * 0.1, r * 0.32, r * 0.22, 0.4, 0, Math.PI * 2);
+          ctx.ellipse(
+            centerProj.x - r * 0.2,
+            centerProj.y - r * 0.1,
+            r * 0.32,
+            r * 0.22,
+            0.4,
+            0,
+            Math.PI * 2
+          );
           ctx.fill();
         } else if (ent.texture === "banded") {
           ctx.strokeStyle = "rgba(255, 237, 213, 0.45)";
           ctx.lineWidth = Math.max(1.5, r * 0.12);
           ctx.beginPath();
-          ctx.ellipse(p.x, p.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
+          ctx.ellipse(centerProj.x, centerProj.y, r * 0.9, r * 0.22, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
 
       if (ent.ringColor) {
+        const r = Math.max(8, pxR);
         ctx.strokeStyle = ent.ringColor;
-        ctx.lineWidth = Math.max(2.5, r * 0.22);
+        ctx.lineWidth = Math.max(2.5, r * 0.2);
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y, r * 1.85, r * 0.48, -0.25, 0, Math.PI * 2);
+        ctx.ellipse(centerProj.x, centerProj.y, r * 1.85, r * 0.46, -0.25, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       if (ent.label) {
-        ctx.globalAlpha = 1;
-        drawPillLabel(ctx, ent.label, p.x, p.y - Math.max(12, pxR) - 16);
+        const ly = centerProj.y - Math.max(14, pxR * 0.9) - 14;
+        drawPillLabel(ctx, ent.label, centerProj.x, ly);
+        hitBoxes.push({ label: ent.label, x: centerProj.x, y: centerProj.y, r: Math.max(16, pxR) });
       }
 
+      ctx.restore();
+    }
+
+    // 3D Particle Systems
+    for (const ps of blueprint.particles) {
+      const count = ps.count ?? 12;
+      const spread = ps.spread ?? 1.0;
+      for (let i = 0; i < count; i++) {
+        const phase = (t * 0.7 + i / count) % 1;
+        const angle = (i * 2.399) % (Math.PI * 2);
+        let px = ps.origin[0] + Math.cos(angle) * spread * 0.45;
+        let py = ps.origin[1];
+        let pz = ps.origin[2] + Math.sin(angle) * spread * 0.45;
+
+        if (ps.kind === "rising") py += phase * 1.9;
+        else if (ps.kind === "falling") py += (1 - phase) * 1.9 - 1.0;
+        else if (ps.kind === "orbit") {
+          const oa = t * 1.8 + (i / count) * Math.PI * 2;
+          px = ps.origin[0] + Math.cos(oa) * spread;
+          pz = ps.origin[2] + Math.sin(oa) * spread;
+        } else {
+          px += Math.cos(angle) * phase * spread;
+          py += Math.sin(angle) * phase * spread;
+        }
+
+        const pp = projectVec(new THREE.Vector3(px, py, pz));
+        ctx.save();
+        ctx.globalAlpha = 0.85 * (ps.kind === "rising" || ps.kind === "spark" ? 1 - phase * 0.7 : 1);
+        ctx.fillStyle = ps.color;
+        ctx.beginPath();
+        ctx.arc(pp.x, pp.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 3D Arrows with Arrowheads
+    for (const arr of blueprint.arrows) {
+      const p1 = projectVec(arr.from);
+      const p2 = projectVec(arr.to);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy);
+      ctx.save();
+      ctx.strokeStyle = arr.color;
+      ctx.fillStyle = arr.color;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+
+      if (len > 10) {
+        const ang = Math.atan2(dy, dx);
+        const head = 11;
+        ctx.beginPath();
+        ctx.moveTo(p2.x, p2.y);
+        ctx.lineTo(p2.x - head * Math.cos(ang - 0.42), p2.y - head * Math.sin(ang - 0.42));
+        ctx.lineTo(p2.x - head * Math.cos(ang + 0.42), p2.y - head * Math.sin(ang + 0.42));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (arr.label) {
+        drawPillLabel(ctx, arr.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 14, arr.color, arr.color);
+      }
       ctx.restore();
     }
 
@@ -1201,10 +893,23 @@ function runSoftware3D(
 }
 
 // ---------------------------------------------------------------------------
-// Main Component (WebGL first, seamless Three.js Software-3D Diorama fallback)
+// WebGL Capability Detection
 // ---------------------------------------------------------------------------
 
-export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
+function hasWebGL(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main Component (WebGL first, True Software-3D Projection Fallback)
+// ---------------------------------------------------------------------------
+
+export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -1213,10 +918,8 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
 
     const blueprint = specToBlueprint(spec);
 
-    // If WebGL is disabled in Chrome, or for rich landscape dioramas, render via
-    // Three.js PerspectiveCamera + Software 3D Canvas cleanly without errors.
     if (!hasWebGL() || blueprint.entities.length === 0) {
-      return runSoftware3D(container, spec, blueprint);
+      return runSoftware3D(container, blueprint, onSelectLabel);
     }
 
     let renderer: THREE.WebGLRenderer;
@@ -1224,7 +927,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       onFallback?.();
-      return runSoftware3D(container, spec, blueprint);
+      return runSoftware3D(container, blueprint, onSelectLabel);
     }
 
     const width = Math.max(240, container.clientWidth);
@@ -1239,35 +942,37 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
     camera.position.set(...blueprint.cameraPos);
     camera.lookAt(0, 0, 0);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
     dirLight.position.set(5, 8, 6);
     scene.add(dirLight);
-    scene.add(new THREE.PointLight(0xfffbeb, 2.2, 24));
+    scene.add(new THREE.PointLight(0xfffbeb, 2.0, 24));
 
-    const starPositions = new Float32Array(160 * 3);
-    for (let i = 0; i < 160; i++) {
-      starPositions[i * 3] = (Math.random() - 0.5) * 28;
-      starPositions[i * 3 + 1] = (Math.random() - 0.5) * 18;
-      starPositions[i * 3 + 2] = -6 - Math.random() * 10;
+    if (blueprint.theme === "space") {
+      const starPositions = new Float32Array(160 * 3);
+      for (let i = 0; i < 160; i++) {
+        starPositions[i * 3] = (Math.random() - 0.5) * 28;
+        starPositions[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        starPositions[i * 3 + 2] = -6 - Math.random() * 10;
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+      scene.add(
+        new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.08 }))
+      );
+    } else {
+      const grid = new THREE.GridHelper(12, 12, 0x334155, 0x1e293b);
+      grid.position.y = -2.2;
+      scene.add(grid);
     }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-    scene.add(
-      new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.08 }))
-    );
 
     const root = new THREE.Group();
     scene.add(root);
 
     for (const r of blueprint.orbitRings) {
       const ringMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(r.r, 0.016, 8, 72),
-        new THREE.MeshBasicMaterial({
-          color: r.dimmed ? 0x1e293b : 0x475569,
-          transparent: true,
-          opacity: r.dimmed ? 0.35 : 0.75,
-        })
+        new THREE.TorusGeometry(r.r, 0.018, 8, 72),
+        new THREE.MeshBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.72 })
       );
       ringMesh.rotation.x = Math.PI / 2;
       root.add(ringMesh);
@@ -1275,18 +980,26 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
 
     const orbiters: Array<{ pivot: THREE.Group; speed: number }> = [];
     const bobbers: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
+    const spinners: Array<{ mesh: THREE.Object3D; speed: number }> = [];
 
     for (const ent of blueprint.entities) {
-      const geo =
-        ent.kind === "box"
-          ? new THREE.BoxGeometry(ent.scale[0], ent.scale[1], ent.scale[2])
-          : ent.kind === "cylinder"
-          ? new THREE.CylinderGeometry(ent.radius, ent.radius, ent.scale[1], 28)
-          : ent.kind === "cone"
-          ? new THREE.ConeGeometry(ent.radius, ent.scale[1] * 1.4, 16)
-          : ent.kind === "torus"
-          ? new THREE.TorusGeometry(ent.radius, 0.14, 16, 48)
-          : new THREE.SphereGeometry(ent.radius, 28, 28);
+      let geo: THREE.BufferGeometry;
+      if (ent.kind === "box" || ent.kind === "wedge") {
+        geo = new THREE.BoxGeometry(ent.scale[0], ent.scale[1], ent.scale[2]);
+      } else if (ent.kind === "plane") {
+        geo = new THREE.BoxGeometry(ent.scale[0], 0.08, ent.scale[2]);
+      } else if (ent.kind === "cylinder") {
+        geo = new THREE.CylinderGeometry(ent.radius, ent.radius, ent.scale[1] * 1.3, 28);
+      } else if (ent.kind === "cone") {
+        geo = new THREE.ConeGeometry(ent.radius, ent.scale[1] * 1.4, 24);
+      } else if (ent.kind === "torus") {
+        geo = new THREE.TorusGeometry(ent.radius, 0.14, 16, 48);
+      } else if (ent.kind === "tube" && ent.points && ent.points.length >= 2) {
+        const curve = new THREE.CatmullRomCurve3(ent.points);
+        geo = new THREE.TubeGeometry(curve, 24, Math.max(0.05, ent.radius * 0.25), 10, false);
+      } else {
+        geo = new THREE.SphereGeometry(ent.radius, 28, 28);
+      }
 
       const tex =
         ent.texture && ent.texture !== "solid" && ent.texture !== "glow"
@@ -1298,13 +1011,15 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
         : new THREE.MeshStandardMaterial({
             color: tex ? 0xffffff : ent.color,
             map: tex,
-            roughness: 0.45,
-            transparent: Boolean(ent.dimmed),
-            opacity: ent.dimmed ? 0.32 : 1,
+            roughness: ent.texture === "metallic" ? 0.22 : 0.45,
+            metalness: ent.texture === "metallic" ? 0.65 : 0.05,
+            transparent: ent.texture === "glass",
+            opacity: ent.texture === "glass" ? 0.52 : 1,
           });
 
       const mesh = new THREE.Mesh(geo, mat);
       if (ent.kind === "sphere") mesh.scale.set(...ent.scale);
+      mesh.rotation.copy(ent.rot);
 
       const holder = new THREE.Group();
       holder.add(mesh);
@@ -1316,7 +1031,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
             color: ent.ringColor,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: ent.dimmed ? 0.3 : 0.85,
+            opacity: 0.85,
           })
         );
         satRing.rotation.x = Math.PI / 2.4;
@@ -1328,6 +1043,8 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
         sp.position.set(0, ent.radius + 0.55, 0);
         holder.add(sp);
       }
+
+      if (ent.spin) spinners.push({ mesh, speed: ent.spin });
 
       if (ent.orbitRadius && ent.orbitSpeed) {
         const pivot = new THREE.Group();
@@ -1362,7 +1079,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
 
     if (blueprint.title) {
       const titleSp = makeTextSprite(blueprint.title);
-      titleSp.position.set(0, 2.4, 0);
+      titleSp.position.set(0, 2.5, 0);
       root.add(titleSp);
     }
 
@@ -1422,6 +1139,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
 
       if (!reducedMotion) {
         for (const o of orbiters) o.pivot.rotation.y += o.speed * dt;
+        for (const s of spinners) s.mesh.rotation.y += s.speed * dt;
         for (const b of bobbers) b.mesh.position.y = b.baseY + Math.sin(elapsed * 2.4 + b.phase) * 0.1;
         if (!dragging && orbiters.length === 0) {
           root.rotation.y = rotY + Math.sin(elapsed * 0.35) * 0.12;
@@ -1449,7 +1167,7 @@ export function ThreeScene({ spec, onFallback }: ThreeSceneProps) {
       });
       renderer.dispose();
     };
-  }, [spec, onFallback]);
+  }, [spec, onFallback, onSelectLabel]);
 
   return (
     <div

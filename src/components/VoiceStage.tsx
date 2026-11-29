@@ -1,7 +1,7 @@
 "use client";
 // components/VoiceStage.tsx — full-screen responsive 3D/2D voice & cross-question stage
 
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { getPack, showLine } from "@/lib/i18n";
 import { TOPICS } from "@/lib/lessons";
 import { renderVisual, ThreeSceneLazy } from "@/components/visuals/registry";
@@ -118,6 +118,22 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [renderMode, setRenderMode] = useState<"3d" | "2d">("3d");
   const [askInput, setAskInput] = useState("");
+  const [buildTick, setBuildTick] = useState(0);
+
+  useEffect(() => {
+    if (phase !== "BUILD" && phase !== "ASK_FETCHING") return;
+    const startedSeq = state.seq;
+    const timer = setInterval(() => {
+      setBuildTick((prev) => prev + 1 + (startedSeq * 0));
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [phase, state.seq]);
+
+  const buildStageIdx = phase === "BUILD" || phase === "ASK_FETCHING" ? buildTick % 4 : 0;
+
+  const handleSelectVisualLabel = useCallback((label: string) => {
+    setAskInput((prev) => (prev.trim() ? prev : `Explain ${label}`));
+  }, []);
 
   const handleWebglFallback = useCallback(() => {
     // ThreeScene switches internally to Three.js Software 3D Canvas; keep 3D active!
@@ -399,12 +415,53 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 onSubmit={(text) => dispatch({ type: "TEXT_SUBMIT", text })}
               />
             </div>
+          ) : phase === "BUILD" ? (
+            <div
+              style={{
+                width: "100%",
+                maxWidth: "460px",
+                padding: "1.5rem",
+                borderRadius: "1rem",
+                background: "rgba(15, 23, 42, 0.85)",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: "0.9rem",
+                textAlign: "center",
+              }}
+            >
+              <div style={{ fontSize: "2.4rem" }} className="bks-lit-pulse" aria-hidden>
+                🧠
+              </div>
+              <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "var(--color-caption)" }}>
+                {ctx.candidateTopic?.label ?? "..."}
+              </div>
+              <div style={{ fontSize: "0.92rem", color: "#cbd5e1", minHeight: "1.4em" }}>
+                {ui.buildStages[buildStageIdx]}
+              </div>
+              <div style={{ display: "flex", gap: "0.4rem", width: "100%", maxWidth: "260px" }}>
+                {[0, 1, 2, 3].map((idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      flex: 1,
+                      height: "6px",
+                      borderRadius: "999px",
+                      background: idx <= buildStageIdx ? "var(--color-primary)" : "#334155",
+                      transition: "background 0.3s ease",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
           ) : activeVisual ? (
             renderMode === "3d" ? (
               <div style={{ width: "100%", height: "100%", position: "relative" }}>
                 <ThreeSceneLazy
                   spec={activeVisual.spec}
                   onFallback={handleWebglFallback}
+                  onSelectLabel={handleSelectVisualLabel}
                 />
                 <span
                   style={{
@@ -420,7 +477,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 </span>
               </div>
             ) : (
-              renderVisual(activeVisual.spec, activeVisual.key)
+              renderVisual(activeVisual.spec, activeVisual.key, handleSelectVisualLabel)
             )
           ) : (
             <div

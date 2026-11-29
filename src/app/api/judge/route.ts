@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { JUDGE_TIMEOUT_MS } from "@/lib/constants";
 import { QuestionSchema } from "@/lib/lessons/schema";
 import { generateJson, isAiConfigured, LlmError } from "@/lib/llm/adapter";
 import { buildJudgePrompt } from "@/lib/llm/prompts";
@@ -44,7 +45,7 @@ export async function POST(req: Request): Promise<Response> {
       body.utterance,
       body.lang
     );
-    const raw = await generateJson({ system, user, timeoutMs: 8000 });
+    const raw = await generateJson({ system, user, timeoutMs: JUDGE_TIMEOUT_MS });
     const parsed = OutputSchema.parse(raw);
 
     const feedback =

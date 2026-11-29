@@ -39,6 +39,12 @@ export const hinglish: Strings = {
       "2. Microphone ko 'Allow' chuno",
       "3. Neeche 'Phir se koshish karo' dabao",
     ],
+    buildStages: [
+      "Topic ko gehrai se samajh rahe hain...",
+      "Interactive 3D model design ho raha hai...",
+      "2D diagram aur labels taiyaar ho rahe hain...",
+      "Aasaan examples aur sawal ban rahe hain...",
+    ],
   },
 };
 

@@ -101,6 +101,12 @@ export const en: Strings = {
       "2. Set Microphone to 'Allow'",
       "3. Tap 'Try again' below",
     ],
+    buildStages: [
+      "Understanding your topic in depth...",
+      "Designing the 3D interactive model...",
+      "Drawing labeled 2D diagrams...",
+      "Preparing examples & check-in questions...",
+    ],
   },
 };
 

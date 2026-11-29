@@ -53,6 +53,7 @@ export interface Strings {
     offlineLabel: string;
     insecureContextHelp: string;
     micSteps: [string, string, string];
+    buildStages: [string, string, string, string];
   };
 }
 

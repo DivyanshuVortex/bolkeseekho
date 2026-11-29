@@ -94,7 +94,7 @@ describe("Voice Machine — Golden Path", () => {
     s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "das", confidence: 0.9 });
     expect(s.phase).toBe("RETEACH_INTRO");
     expect(s.context.lastMisconception).toBe("added-the-numbers");
-    expect(s.context.lesson?.reteach[0].visual.type).toBe("bar");
+    expect(s.context.lesson?.reteach[0].visual.type).toBe("bundle");
     expect(s.context.caption).toContain("Achha try");
 
     // Step through reteach lines + re-ask -> LISTEN_ANSWER (reteachCount = 1)
@@ -176,13 +176,13 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     ]);
     expect(s.phase).toBe("LISTEN_CONFIRM");
 
-    // 'nahi mujhe light padhni hai' -> jumps straight to CONFIRM_SPEAK for light
+    // 'nahi mujhe solar system padhna hai' -> jumps straight to CONFIRM_SPEAK for solar-system
     const switched = voiceReducer(s, {
       type: "TRANSCRIPT",
-      transcript: "nahi mujhe light padhni hai",
+      transcript: "nahi mujhe solar system padhna hai",
     });
     expect(switched.phase).toBe("CONFIRM_SPEAK");
-    expect(switched.context.candidateTopic?.topicId).toBe("light");
+    expect(switched.context.candidateTopic?.topicId).toBe("solar-system");
 
     // 3 plain 'nahi's -> TOPIC_GRID
     s = runEvents(s, [
@@ -369,10 +369,15 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     s = voiceReducer(s, {
       type: "ASK_OK",
       answer: { roman: "Jupiter sabse bada hai." },
-      visual: { type: "orbit", focus: "all", labels: true },
+      visual: {
+        type: "diagram2d",
+        theme: "space",
+        title: "Jupiter Size",
+        elements: [{ kind: "circle", cx: 480, cy: 270, r: 90, fill: "#fb923c", label: "Jupiter" }],
+      },
     });
     expect(s.phase).toBe("ASK_SPEAK");
-    expect(s.context.customVisual?.type).toBe("orbit");
+    expect(s.context.customVisual?.type).toBe("diagram2d");
 
     s = voiceReducer(s, { type: "SPEECH_END" });
     expect(s.phase).toBe("ASK_LISTEN");

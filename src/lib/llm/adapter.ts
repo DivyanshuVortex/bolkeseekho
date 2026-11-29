@@ -1,4 +1,4 @@
-// llm/adapter.ts — provider-agnostic JSON generation with fence stripping
+// llm/adapter.ts — provider-agnostic JSON generation with fence stripping & extraction
 
 import {
   callProvider,
@@ -12,7 +12,7 @@ export function isAiConfigured(): boolean {
   return Boolean(process.env.LLM_API_KEY && process.env.LLM_API_KEY.trim().length > 0);
 }
 
-/** Strip ```json ... ``` or ``` ... ``` wrappers if a model adds markdown fences. */
+/** Strip ```json ... ``` wrappers if a model adds markdown fences. */
 export function stripCodeFences(raw: string): string {
   const trimmed = raw.trim();
   const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
@@ -30,14 +30,23 @@ export async function generateJson(opts: {
     config,
     system: opts.system,
     user: opts.user,
-    timeoutMs: opts.timeoutMs ?? 12000,
+    timeoutMs: opts.timeoutMs ?? 30000,
   });
 
   const clean = stripCodeFences(raw);
   try {
     return JSON.parse(clean) as unknown;
   } catch {
+    // Recover if model added brief text outside the outer JSON object
+    const first = clean.indexOf("{");
+    const last = clean.lastIndexOf("}");
+    if (first >= 0 && last > first) {
+      try {
+        return JSON.parse(clean.slice(first, last + 1)) as unknown;
+      } catch {
+        // fall through
+      }
+    }
     throw new LlmError("invalid_output", "Model output was not valid JSON");
   }
 }
-

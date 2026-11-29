@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UNDERSTAND_TIMEOUT_MS } from "@/lib/constants";
 import { generateJson, isAiConfigured, LlmError } from "@/lib/llm/adapter";
 import { buildUnderstandPrompt } from "@/lib/llm/prompts";
 import { getClientIp, rateLimiter } from "@/lib/llm/rateLimit";
@@ -13,7 +14,7 @@ const RequestSchema = z.object({
 const OutputSchema = z.object({
   topicLabel: z.string().min(1).max(60),
   knownTopicId: z
-    .enum(["fractions", "light", "solar-system", "photosynthesis", "water-cycle"])
+    .enum(["solar-system", "fractions"])
     .nullable()
     .optional(),
   struggling: z.boolean(),
@@ -39,7 +40,7 @@ export async function POST(req: Request): Promise<Response> {
 
   try {
     const { system, user } = buildUnderstandPrompt(body.utterance, body.lang);
-    const raw = await generateJson({ system, user, timeoutMs: 8000 });
+    const raw = await generateJson({ system, user, timeoutMs: UNDERSTAND_TIMEOUT_MS });
     const parsed = OutputSchema.parse(raw);
     return Response.json({
       topicLabel: parsed.topicLabel,

@@ -1,4 +1,4 @@
-// tests/lessons.test.ts — schema validation, content checks, and prop clamping
+// tests/lessons.test.ts — generic visual schema validation, SVG sanitization, clamping & 2 showcases
 
 import { describe, it, expect } from "vitest";
 import { LIBRARY_LESSONS } from "@/lib/lessons";
@@ -6,27 +6,25 @@ import {
   LessonSchema,
   validateLessonContent,
   clampVisualSpec,
+  sanitizeSvgPath,
 } from "@/lib/lessons/schema";
 
-describe("Library lessons validation", () => {
+describe("Showcase library lessons validation (2 showcases)", () => {
   const lessons = Object.values(LIBRARY_LESSONS);
 
-  it("has all 5 library lessons", () => {
-    expect(lessons.length).toBe(5);
+  it("keeps exactly 2 built-in showcase lessons (fractions and solar-system)", () => {
+    expect(lessons.length).toBe(2);
     expect(LIBRARY_LESSONS.fractions).toBeDefined();
-    expect(LIBRARY_LESSONS.light).toBeDefined();
     expect(LIBRARY_LESSONS["solar-system"]).toBeDefined();
-    expect(LIBRARY_LESSONS.photosynthesis).toBeDefined();
-    expect(LIBRARY_LESSONS["water-cycle"]).toBeDefined();
   });
 
   for (const lesson of lessons) {
-    it(`lesson "${lesson.id}" passes Zod schema`, () => {
+    it(`showcase "${lesson.id}" passes Zod schema`, () => {
       const parsed = LessonSchema.safeParse(lesson);
       expect(parsed.success).toBe(true);
     });
 
-    it(`lesson "${lesson.id}" passes all editorial & structural content checks`, () => {
+    it(`showcase "${lesson.id}" passes editorial & structural checks`, () => {
       const errors = validateLessonContent(lesson);
       expect(errors).toEqual([]);
     });
@@ -38,73 +36,62 @@ describe("Library lessons validation", () => {
     const errors = validateLessonContent(bad);
     expect(errors.some((e) => e.includes("banned word"))).toBe(true);
   });
-
-  it("rejects reteach using the same visual type as main steps", () => {
-    const bad = structuredClone(LIBRARY_LESSONS.fractions!);
-    bad.reteach[0].visual = { type: "pizza", slices: 8, lit: [0, 1] };
-    const errors = validateLessonContent(bad);
-    expect(errors.some((e) => e.includes("must differ from main"))).toBe(true);
-  });
 });
 
-describe("clampVisualSpec", () => {
-  it("clamps pizza slices to 1..12 and filters out-of-range lit indices", () => {
-    const clamped = clampVisualSpec({
-      type: "pizza",
-      slices: 25,
-      lit: [-1, 0, 5, 11, 15],
-    });
-    expect(clamped).toEqual({
-      type: "pizza",
-      slices: 12,
-      lit: [0, 5, 11],
-    });
+describe("clampVisualSpec & sanitizeSvgPath (generic 2D & 3D engines)", () => {
+  it("strips unsafe characters from SVG paths", () => {
+    const cleaned = sanitizeSvgPath('M 10 20 <script>alert(1)</script> L 100 200 Z');
+    expect(cleaned).not.toContain("<");
+    expect(cleaned).not.toContain("script");
+    expect(cleaned).toContain("M 10 20");
+    expect(cleaned).toContain("L 100 200 Z");
   });
 
-  it("clamps bar parts to 1..12 and deduplicates lit indices", () => {
+  it("clamps diagram2d coordinates to 960x540 and caps elements", () => {
     const clamped = clampVisualSpec({
-      type: "bar",
-      parts: 0,
-      lit: [0, 0, 2],
+      type: "diagram2d",
+      title: "Clamping Test",
+      elements: Array.from({ length: 55 }, () => ({
+        kind: "circle" as const,
+        cx: 5000,
+        cy: -500,
+        r: 999,
+        fill: "#38bdf8",
+      })),
     });
-    expect(clamped).toEqual({
-      type: "bar",
-      parts: 1,
-      lit: [0],
-    });
+    expect(clamped.type).toBe("diagram2d");
+    if (clamped.type === "diagram2d") {
+      expect(clamped.elements.length).toBe(48);
+      const first = clamped.elements[0]!;
+      if (first.kind === "circle") {
+        expect(first.cx).toBe(960);
+        expect(first.cy).toBe(0);
+        expect(first.r).toBe(320);
+      }
+    }
   });
 
-  it("clamps numberline divisions and hopTo", () => {
-    const clamped = clampVisualSpec({
-      type: "numberline",
-      divisions: 20,
-      hopTo: 18,
-    });
-    expect(clamped).toEqual({
-      type: "numberline",
-      divisions: 12,
-      hopTo: 12,
-    });
-  });
-
-  it("clamps scene3d object coordinates, radius, and caps object count", () => {
+  it("clamps scene3d transforms, radius, particles, and caps object count", () => {
     const clamped = clampVisualSpec({
       type: "scene3d",
-      title: "Big Test",
-      objects: Array.from({ length: 20 }, (_, i) => ({
+      title: "Generic 3D Test",
+      objects: Array.from({ length: 30 }, (_, i) => ({
         id: `obj-${i}`,
-        shape: "sphere" as const,
+        shape: "tube" as const,
         position: [99, -99, 0] as [number, number, number],
+        rotation: [99, -99, 1] as [number, number, number],
         radius: 10,
         color: "#fbbf24",
       })),
+      particles: [{ kind: "rising", origin: [20, 0, 0], color: "#fff", count: 99 }],
     });
     expect(clamped.type).toBe("scene3d");
     if (clamped.type === "scene3d") {
-      expect(clamped.objects.length).toBe(16);
+      expect(clamped.objects.length).toBe(24);
       expect(clamped.objects[0]!.position).toEqual([6, -6, 0]);
       expect(clamped.objects[0]!.radius).toBe(2.5);
+      expect(clamped.particles?.[0]!.origin).toEqual([5, 0, 0]);
+      expect(clamped.particles?.[0]!.count).toBe(24);
     }
   });
 });
-

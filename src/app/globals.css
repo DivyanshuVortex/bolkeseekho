@@ -241,6 +241,36 @@ body {
   }
 }
 
+@keyframes bks-diagram-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes bks-diagram-flow {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.bks-diagram-float {
+  animation: bks-diagram-float 3s ease-in-out infinite;
+}
+
+.bks-diagram-flow {
+  animation: bks-diagram-flow 1.2s linear infinite;
+}
+
+.bks-diagram-spin {
+  animation: bks-orbit-spin 18s linear infinite;
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -53,15 +53,11 @@ export function matchTopic(utterance: string): TopicMatch | null {
   const words = stripFillers(utterance);
   if (words.length === 0) return null;
 
-  // Also include raw tokens in case a topic alias contains a word that was stripped
-  const rawWords = normalize(utterance).split(/\s+/).filter(Boolean);
   const candidatePhrases = new Set<string>();
 
-  for (const list of [words, rawWords]) {
-    for (let i = 0; i < list.length; i++) {
-      for (let len = 1; len <= 3 && i + len <= list.length; len++) {
-        candidatePhrases.add(list.slice(i, i + len).join(" "));
-      }
+  for (let i = 0; i < words.length; i++) {
+    for (let len = 1; len <= 3 && i + len <= words.length; len++) {
+      candidatePhrases.add(words.slice(i, i + len).join(" "));
     }
   }
 

@@ -71,7 +71,7 @@ export async function callProvider(opts: {
           contents: [{ role: "user", parts: [{ text: opts.user }] }],
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: 3500,
+            maxOutputTokens: 8192,
           },
         }),
       });
@@ -106,7 +106,7 @@ export async function callProvider(opts: {
       signal: controller.signal,
       body: JSON.stringify({
         model: opts.config.model,
-        max_tokens: 1500,
+        max_tokens: 4096,
         system: opts.system,
         messages: [{ role: "user", content: opts.user }],
       }),

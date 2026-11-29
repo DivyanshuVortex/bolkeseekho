@@ -1,4 +1,4 @@
-// BolKeSeekho — core data contracts (spec §5)
+// BolKeSeekho — core data contracts (generic 2D & 3D visuals + lessons)
 // Keep this file pure: no imports from react, next or browser APIs.
 
 // ---------------------------------------------------------------------------
@@ -37,17 +37,151 @@ export function say(line: Line, lang: Lang): string {
 }
 
 // ---------------------------------------------------------------------------
-// Visuals
+// Generic Visuals (2D SVG Engine + 3D Scene Engine)
 // ---------------------------------------------------------------------------
+
+export type DiagramAnim = "none" | "pulse" | "float" | "flow" | "spin" | "pop";
+export type DiagramTheme = "space" | "sky" | "lab" | "blueprint" | "warm";
+
+export type Diagram2DElement =
+  | {
+      kind: "rect";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      rx?: number;
+      fill: string;
+      fillTo?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      opacity?: number;
+      rotate?: number;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "circle";
+      cx: number;
+      cy: number;
+      r: number;
+      fill: string;
+      fillTo?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      dashed?: boolean;
+      glow?: boolean;
+      opacity?: number;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "ellipse";
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      rotate?: number;
+      fill: string;
+      fillTo?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      dashed?: boolean;
+      opacity?: number;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "wedge";
+      cx: number;
+      cy: number;
+      r: number;
+      startDeg: number;
+      endDeg: number;
+      fill: string;
+      stroke?: string;
+      strokeWidth?: number;
+      opacity?: number;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "polygon";
+      points: Array<[number, number]>;
+      fill: string;
+      fillTo?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      opacity?: number;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "path";
+      d: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      dashed?: boolean;
+      opacity?: number;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "arrow";
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      cx?: number;
+      cy?: number;
+      color: string;
+      strokeWidth?: number;
+      dashed?: boolean;
+      bidirectional?: boolean;
+      animate?: DiagramAnim;
+      label?: string;
+    }
+  | {
+      kind: "callout";
+      x: number;
+      y: number;
+      text: string;
+      color?: string;
+      bg?: string;
+      targetX?: number;
+      targetY?: number;
+      animate?: DiagramAnim;
+    };
+
+export interface Diagram2DSpec {
+  type: "diagram2d";
+  theme?: DiagramTheme;
+  title?: string;
+  subtitle?: string;
+  elements: Diagram2DElement[];
+}
+
+export type Scene3DTexture =
+  | "solid"
+  | "earth"
+  | "sun"
+  | "banded"
+  | "metallic"
+  | "glass"
+  | "glow"
+  | "striped";
 
 export interface Scene3DObject {
   id: string;
-  shape: "sphere" | "box" | "cylinder" | "cone" | "torus";
+  shape: "sphere" | "box" | "cylinder" | "cone" | "torus" | "plane" | "wedge" | "tube";
   position: [number, number, number];
+  rotation?: [number, number, number];
   radius?: number;
   scale?: [number, number, number];
+  points?: Array<[number, number, number]>;
   color: string;
-  texture?: "solid" | "earth" | "sun" | "banded" | "pizza" | "chocolate" | "leaf" | "water" | "glow";
+  texture?: Scene3DTexture;
   ringColor?: string;
   label?: string;
   spin?: number;
@@ -63,27 +197,30 @@ export interface Scene3DArrow {
   label?: string;
 }
 
-export type VisualSpec =
-  | { type: "pizza"; slices: number; lit: number[]; label?: string; pulseParts?: boolean }
-  | { type: "bar"; parts: number; lit: number[]; label?: string }
-  | { type: "numberline"; divisions: number; hopTo?: number; label?: string }
-  | { type: "roti"; pieces: number; people: number }
-  | { type: "orbit"; focus: "all" | "sun" | "earth"; labels: boolean }
-  | { type: "lightray"; scene: "straight" | "shadow" | "mirror" }
-  | {
-      type: "leaf";
-      show: Array<"sun" | "water" | "co2" | "o2" | "glucose">;
-    }
-  | {
-      type: "watercycle";
-      stage: "evaporation" | "condensation" | "rain" | "all";
-    }
-  | {
-      type: "scene3d";
-      title?: string;
-      objects: Scene3DObject[];
-      arrows?: Scene3DArrow[];
-    };
+export interface Scene3DParticleSystem {
+  kind: "rising" | "falling" | "orbit" | "spark";
+  origin: [number, number, number];
+  spread?: number;
+  color: string;
+  count?: number;
+}
+
+export interface Scene3DSpec {
+  type: "scene3d";
+  theme?: "space" | "sky" | "lab" | "studio";
+  title?: string;
+  objects: Scene3DObject[];
+  arrows?: Scene3DArrow[];
+  particles?: Scene3DParticleSystem[];
+}
+
+export interface VisualBundleSpec {
+  type: "bundle";
+  diagram2d: Diagram2DSpec;
+  scene3d: Scene3DSpec;
+}
+
+export type VisualSpec = Diagram2DSpec | Scene3DSpec | VisualBundleSpec;
 
 // ---------------------------------------------------------------------------
 // Lesson
@@ -125,7 +262,7 @@ export interface Lesson {
   title: Line;
   steps: LessonStep[]; // 4 or 5 steps
   question: Question;
-  reteach: [Reteach, Reteach]; // exactly 2 alternate pictures
+  reteach: [Reteach, Reteach]; // 2 alternate explanations
   source: "library" | "ai";
 }
 
@@ -179,7 +316,7 @@ export interface EvalResult {
 }
 
 // ---------------------------------------------------------------------------
-// API contracts (spec §5 / §11)
+// API contracts
 // ---------------------------------------------------------------------------
 
 export interface HealthResponse {
@@ -223,4 +360,3 @@ export interface JudgeResponse {
   misconception?: string;
   feedback?: string;
 }
-

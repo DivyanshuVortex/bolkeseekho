@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ASK_TIMEOUT_MS } from "@/lib/constants";
 import {
   clampVisualSpec,
   LineSchema,
@@ -81,7 +82,7 @@ export async function POST(req: Request): Promise<Response> {
       lang: body.lang,
       history: body.history,
     });
-    const raw = await generateJson({ ...prompt, timeoutMs: 10000 });
+    const raw = await generateJson({ ...prompt, timeoutMs: ASK_TIMEOUT_MS });
     const parsed = OutputSchema.parse(raw);
 
     const allTexts = [parsed.answer.hi, parsed.answer.roman, parsed.answer.en].filter(

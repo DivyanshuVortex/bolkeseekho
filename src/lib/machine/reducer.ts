@@ -336,9 +336,16 @@ function isCrossQuestionUtterance(text: string): boolean {
 function submitAsk(state: MachineState, question: string): MachineState {
   const ctx = state.context;
   const lang = resolveTurnLang(question, ctx.lang, ctx.activeLang);
-  const topicLabel = ctx.topic
-    ? showLine(ctx.topic.title, lang)
-    : ctx.candidateTopic?.label ?? "General Science";
+  const baseTopicLabel = ctx.lesson
+    ? showLine(ctx.lesson.title, lang)
+    : ctx.topic
+      ? showLine(ctx.topic.title, lang)
+      : ctx.candidateTopic?.label ?? "General Science";
+  const stepNote =
+    ctx.lesson?.steps[ctx.stepIndex]?.say
+      ? showLine(ctx.lesson.steps[ctx.stepIndex]!.say, lang).slice(0, 70)
+      : "";
+  const topicLabel = stepNote ? `${baseTopicLabel} (${stepNote})`.slice(0, 118) : baseTopicLabel;
   const returnPhase =
     ctx.returnPhaseAfterAsk ??
     (state.phase === "ASK_LISTEN" || state.phase === "ASK_SPEAK" || state.phase === "ASK_FETCHING"
