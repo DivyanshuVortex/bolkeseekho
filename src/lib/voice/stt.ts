@@ -120,8 +120,8 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
 
     const resetPostSpeechTimer = () => {
       if (postSpeechTimer) clearTimeout(postSpeechTimer);
-      // If Chrome stops sending updates for 3.5s after hearing speech without firing isFinal,
-      // finalize with the best interim text instead of hanging or losing the utterance.
+      // If Chrome stops sending updates for 1.4s after hearing speech without firing isFinal,
+      // finalize cleanly instead of stalling or losing short utterances like "yes"/"no".
       postSpeechTimer = setTimeout(() => {
         if (lastTranscript.trim()) {
           done({
@@ -133,7 +133,7 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
                 : [{ transcript: lastTranscript.trim(), confidence: 0 }],
           });
         }
-      }, 3500);
+      }, 1400);
     };
 
     recognition.onstart = () => {
@@ -231,22 +231,26 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
       }
     };
 
-    const startNow = () => {
+    const startNow = (retried = false) => {
       if (finished) return;
       try {
         recognition.start();
       } catch (err) {
-        done({ kind: "error", error: String(err) });
+        if (!retried) {
+          setTimeout(() => startNow(true), 100);
+        } else {
+          done({ kind: "error", error: String(err) });
+        }
       }
     };
 
-    // Chrome bug: calling start() immediately after an abort() can throw InvalidStateError
-    // or miss the start of speech. Wait briefly if we just aborted another recognition.
+    // Chrome bug: calling start() immediately after an abort() can throw InvalidStateError.
+    // Wait briefly (60ms) so fast yes/no replies right after TTS ends are not missed.
     const sinceAbort = Date.now() - _lastAbortMs;
-    if (sinceAbort < 120) {
-      setTimeout(startNow, 120 - sinceAbort);
+    if (sinceAbort < 60) {
+      setTimeout(() => startNow(false), 60 - sinceAbort);
     } else {
-      startNow();
+      startNow(false);
     }
   });
 }

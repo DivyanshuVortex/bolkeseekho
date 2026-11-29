@@ -20,6 +20,7 @@ import {
   detectCommand,
   detectPostCorrectChoice,
   detectYesNo,
+  detectYesNoAcross,
   extractTopicLabel,
   isStruggling,
 } from "@/lib/nlu/intents";
@@ -1532,7 +1533,7 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const { transcript, alternatives = [] } = normalizedEvent;
         const lang = resolveTurnLang(transcript, ctx.lang, ctx.activeLang);
-        const intent = detectYesNo(transcript);
+        const intent = detectYesNoAcross(transcript, alternatives);
 
         if (intent === "yes") {
           const cand = ctx.candidateTopic;

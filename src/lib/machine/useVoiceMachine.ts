@@ -164,11 +164,11 @@ export function useVoiceMachine() {
                   eff.speechText,
                   state.context.interruptMode
                 );
+                const confirmIntent = allowShortConfirm ? detectYesNo(interim) : "unclear";
                 if (
                   kind === "ignore" &&
-                  allowShortConfirm &&
-                  state.context.interruptMode === "full-duplex" &&
-                  detectYesNo(interim)
+                  confirmIntent !== "unclear" &&
+                  state.context.interruptMode === "full-duplex"
                 ) {
                   kind = "barge-in";
                 }
@@ -182,11 +182,13 @@ export function useVoiceMachine() {
                   // Immediately stop TTS so we don't talk over the child or discard their words
                   cancelTts();
                   clearFlushTimer();
+                  const flushDelayMs =
+                    allowShortConfirm && confirmIntent !== "unclear" ? 300 : 900;
                   bargeInFlushTimer = setTimeout(() => {
                     if (active && !bargedIn && lastBargeInText.trim()) {
                       commitBargeIn(lastBargeInText);
                     }
-                  }, 900);
+                  }, flushDelayMs);
                 }
               },
               onFinal: (res) => {
@@ -202,11 +204,11 @@ export function useVoiceMachine() {
                     eff.speechText,
                     state.context.interruptMode
                   );
+                  const confirmIntent = allowShortConfirm ? detectYesNo(combined) : "unclear";
                   if (
                     kind === "ignore" &&
-                    allowShortConfirm &&
-                    state.context.interruptMode === "full-duplex" &&
-                    detectYesNo(combined)
+                    confirmIntent !== "unclear" &&
+                    state.context.interruptMode === "full-duplex"
                   ) {
                     kind = "barge-in";
                   }

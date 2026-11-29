@@ -11,6 +11,7 @@ import {
 } from "@/lib/nlu/topics";
 import {
   detectYesNo,
+  detectYesNoAcross,
   detectCommand,
   isStruggling,
   extractTopicLabel,
@@ -102,13 +103,17 @@ describe("Showcase topic matching & open-ended topic routing", () => {
 });
 
 describe("NLU intents & commands", () => {
-  it("detects yes and no", () => {
+  it("detects yes and no across primary transcript and alternatives", () => {
     expect(detectYesNo("haan")).toBe("yes");
     expect(detectYesNo("जी हाँ बिल्कुल")).toBe("yes");
     expect(detectYesNo("yes please")).toBe("yes");
+    expect(detectYesNo("ya")).toBe("yes");
     expect(detectYesNo("nahi")).toBe("no");
     expect(detectYesNo("नहीं")).toBe("no");
     expect(detectYesNo("nahi mujhe light padhni hai")).toBe("no");
+    expect(
+      detectYesNoAcross("hum", [{ transcript: "hum" }, { transcript: "haan" }])
+    ).toBe("yes");
   });
 
   it("last yes/no wins when both appear", () => {

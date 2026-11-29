@@ -5,14 +5,16 @@ import { normalize } from "@/lib/nlu/normalize";
 import { stripFillers } from "@/lib/nlu/topics";
 
 const YES_PHRASES = [
-  "ji haan", "ji ha", "bilkul sahi", "haan", "haa", "ha", "हाँ", "हां",
-  "ji", "जी", "जी हाँ", "sahi", "सही", "theek", "thik", "ठीक", "ok", "okay",
-  "yes", "yeah", "yep", "yup", "correct", "bilkul", "बिल्कुल", "sure",
+  "ji haan", "ji ha", "haan ji", "hanji", "han ji", "bilkul sahi",
+  "haan", "haa", "ha", "han", "हाँ", "हां", "हाँ जी",
+  "ji", "जी", "जी हाँ", "sahi", "सही", "theek", "thik", "ठीक",
+  "ok", "okay", "yes", "yess", "yeah", "yep", "yup", "ya", "yah",
+  "correct", "bilkul", "बिल्कुल", "sure", "go ahead", "of course",
 ];
 
 const NO_PHRASES = [
-  "nahi", "nahin", "nai", "na", "नहीं", "ना", "no", "nope",
-  "galat", "गलत", "not", "mat",
+  "nahi", "nahin", "nai", "na", "naa", "nah", "नहीं", "ना",
+  "no", "nope", "galat", "गलत", "not", "mat", "cancel",
 ];
 
 const COMMAND_PATTERNS: Array<{ cmd: CommandKind; phrases: string[] }> = [
@@ -69,6 +71,22 @@ export function detectYesNo(utterance: string): IntentKind {
   scan(NO_PHRASES, "no");
 
   return result;
+}
+
+/** Check primary transcript first, then fallback to STT recognition alternatives. */
+export function detectYesNoAcross(
+  transcript: string,
+  alternatives?: Array<{ transcript: string }>
+): IntentKind {
+  const primary = detectYesNo(transcript);
+  if (primary !== "unclear") return primary;
+  if (alternatives) {
+    for (const alt of alternatives) {
+      const intent = detectYesNo(alt.transcript);
+      if (intent !== "unclear") return intent;
+    }
+  }
+  return "unclear";
 }
 
 /** Detect playback / navigation voice command. */
