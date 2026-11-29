@@ -348,6 +348,10 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   padding: "0.25rem 0.65rem",
                   borderRadius: "999px",
                   border: "1px solid rgba(148,163,184,0.2)",
+                  maxWidth: "58%",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                 }}
               >
                 {showLine(ctx.lesson.title, lang)}

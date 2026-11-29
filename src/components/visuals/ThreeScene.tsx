@@ -913,7 +913,7 @@ function runSoftware3D(
     }
 
     if (blueprint.title) {
-      drawPillLabel(ctx, blueprint.title, w / 2, 24);
+      drawPillLabel(ctx, blueprint.title, w / 2, 52);
     }
 
     ctx.restore();

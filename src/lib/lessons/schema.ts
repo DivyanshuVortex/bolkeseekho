@@ -471,6 +471,15 @@ export function clampVisualSpec(spec: VisualSpec): VisualSpec {
 // ---------------------------------------------------------------------------
 
 const BANNED_WORD_RE = /\b(galat|wrong|fail|failed)\b|गलत|फेल/i;
+const HINGLISH_LEAK_RE =
+  /\b(hai|hain|toh|mein|kya|kaise|kyunki|aur|jab|tab|yeh|woh|hum|tum|chhota|bada|dekho|chalo|samjho|karte|hota|hoti|jaise|pehle|baad|sabse|iske|uska|ab|aata|aati|aate|ka|ke|ki|se|ko|kar|raha|rahe|rahi|bhai)\b/i;
+
+/** Detect Devanagari or >= 2 Hinglish markers leaked into an English line. */
+export function hasHinglishLeak(text: string): boolean {
+  if (/[\u0900-\u097F]/.test(text)) return true;
+  const matches = text.match(new RegExp(HINGLISH_LEAK_RE.source, "gi")) ?? [];
+  return matches.length >= 2;
+}
 
 function countSentences(text: string): number {
   const parts = text
@@ -492,7 +501,10 @@ function collectLineTexts(line: { hi?: string; roman?: string; en?: string }): s
  *  - No banned words (galat, wrong, fail)
  *  - Hint present
  */
-export function validateLessonContent(lesson: Lesson): string[] {
+export function validateLessonContent(
+  lesson: Lesson,
+  targetLang?: "hi" | "hinglish" | "en"
+): string[] {
   const errors: string[] = [];
 
   const parsed = LessonSchema.safeParse(lesson);
@@ -509,6 +521,15 @@ export function validateLessonContent(lesson: Lesson): string[] {
       if (!line.hi?.trim()) errors.push(`${label}: missing hi`);
       if (!line.roman?.trim()) errors.push(`${label}: missing roman`);
       if (!line.en?.trim()) errors.push(`${label}: missing en`);
+    } else if (targetLang === "en") {
+      if (!line.en?.trim()) {
+        errors.push(`${label}: missing pure English "en" text`);
+      } else if (hasHinglishLeak(line.en)) {
+        errors.push(`${label}: must be pure English without Hindi/Hinglish words: "${line.en}"`);
+      }
+    } else if (targetLang === "hi" || targetLang === "hinglish") {
+      if (!line.hi?.trim()) errors.push(`${label}: missing "hi" Devanagari text`);
+      if (!line.roman?.trim()) errors.push(`${label}: missing "roman" Hinglish text`);
     }
     for (const t of collectLineTexts(line)) {
       if (BANNED_WORD_RE.test(t)) {

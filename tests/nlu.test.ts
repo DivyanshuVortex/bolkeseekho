@@ -145,8 +145,10 @@ describe("NLU language-mix detection", () => {
     expect(detectMix("Baarish kaise hoti hai")).toBe("hinglish");
   });
 
-  it("detects English", () => {
+  it("detects English even with homographs like 'me' or 'do'", () => {
     expect(detectMix("What is reflection of light?")).toBe("en");
+    expect(detectMix("Tell me about Roman numerals")).toBe("en");
+    expect(detectMix("How do magnets work?")).toBe("en");
   });
 });
 

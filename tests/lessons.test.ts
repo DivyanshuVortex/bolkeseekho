@@ -8,6 +8,7 @@ import {
   clampVisualSpec,
   sanitizeSvgPath,
   sanitizeSvgMarkup,
+  hasHinglishLeak,
 } from "@/lib/lessons/schema";
 
 describe("Showcase library lessons validation (2 showcases)", () => {
@@ -31,11 +32,14 @@ describe("Showcase library lessons validation (2 showcases)", () => {
     });
   }
 
-  it("rejects banned words like 'galat' or 'wrong'", () => {
+  it("rejects banned words like 'galat' or 'wrong' and detects Hinglish leak in English mode", () => {
     const bad = structuredClone(LIBRARY_LESSONS.fractions!);
     bad.steps[0]!.say.roman = "Yeh galat hai.";
     const errors = validateLessonContent(bad);
     expect(errors.some((e) => e.includes("banned word"))).toBe(true);
+
+    expect(hasHinglishLeak("Ab aati hai subtraction ki magic!")).toBe(true);
+    expect(hasHinglishLeak("Subtraction lowers a larger Roman numeral.")).toBe(false);
   });
 });
 

@@ -416,6 +416,10 @@ function resolveTurnLang(
   preferredLang: Lang,
   currentActiveLang: Lang
 ): Lang {
+  // When user explicitly selected English, never flip out of English from minor STT quirks
+  if (preferredLang === "en") {
+    return "en";
+  }
   const detected = detectMix(transcript, currentActiveLang);
   if (preferredLang === "hinglish" && detected === "hi") {
     return "hinglish";

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ASK_TIMEOUT_MS } from "@/lib/constants";
 import {
   clampVisualSpec,
+  hasHinglishLeak,
   LineSchema,
   VisualSpecSchema,
 } from "@/lib/lessons/schema";
@@ -90,6 +91,24 @@ export async function POST(req: Request): Promise<Response> {
     );
     if (allTexts.some((t) => BANNED_RE.test(t))) {
       throw new LlmError("invalid_output", "Banned word in answer");
+    }
+
+    if (body.lang === "en" && (!parsed.answer.en?.trim() || hasHinglishLeak(parsed.answer.en))) {
+      // Retry once with explicit plain-English instruction
+      const retryRaw = await generateJson({
+        system: prompt.system + '\nCRITICAL: Previous answer leaked Hindi/Hinglish. Output ONLY pure English in "en".',
+        user: prompt.user,
+        timeoutMs: ASK_TIMEOUT_MS,
+      });
+      const retryParsed = OutputSchema.parse(retryRaw);
+      if (retryParsed.answer.en?.trim() && !hasHinglishLeak(retryParsed.answer.en)) {
+        const rv = retryParsed.visual ? VisualSpecSchema.safeParse(retryParsed.visual) : null;
+        return Response.json({
+          answer: retryParsed.answer,
+          visual: rv?.success ? clampVisualSpec(rv.data) : undefined,
+          source: "ai",
+        });
+      }
     }
 
     const answer: Line = parsed.answer;

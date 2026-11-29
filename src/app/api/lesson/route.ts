@@ -112,7 +112,10 @@ function normalizeRawLesson(raw: unknown): unknown {
   return obj;
 }
 
-function clampAndValidateLesson(raw: unknown): {
+function clampAndValidateLesson(
+  raw: unknown,
+  targetLang?: "hi" | "hinglish" | "en"
+): {
   lesson?: Lesson;
   error?: string;
 } {
@@ -147,7 +150,7 @@ function clampAndValidateLesson(raw: unknown): {
       : undefined,
   };
 
-  const contentErrors = validateLessonContent(lesson);
+  const contentErrors = validateLessonContent(lesson, targetLang);
   if (contentErrors.length > 0) {
     return { error: contentErrors.join("; ") };
   }
@@ -182,7 +185,7 @@ export async function POST(req: Request): Promise<Response> {
       ...firstPrompt,
       timeoutMs: LESSON_TIMEOUT_MS,
     });
-    const firstCheck = clampAndValidateLesson(firstRaw);
+    const firstCheck = clampAndValidateLesson(firstRaw, body.lang);
     if (firstCheck.lesson) {
       lessonCache.set(body.topicLabel, body.lang, firstCheck.lesson);
       return Response.json({ lesson: firstCheck.lesson });
@@ -199,7 +202,7 @@ export async function POST(req: Request): Promise<Response> {
       ...retryPrompt,
       timeoutMs: LESSON_TIMEOUT_MS,
     });
-    const retryCheck = clampAndValidateLesson(retryRaw);
+    const retryCheck = clampAndValidateLesson(retryRaw, body.lang);
     if (retryCheck.lesson) {
       lessonCache.set(body.topicLabel, body.lang, retryCheck.lesson);
       return Response.json({ lesson: retryCheck.lesson });
