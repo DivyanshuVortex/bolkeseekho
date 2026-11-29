@@ -25,7 +25,7 @@ const VARIANTS: Array<{ title: string; spec: VisualSpec }> = [
   },
   {
     title: "Showcase 2 — Fractions Reteach (Number Line)",
-    spec: fractionsLesson.reteach[1].visual,
+    spec: fractionsLesson.reteach![1].visual,
   },
   {
     title: "Generic AI Blueprint — Electric Circuit",

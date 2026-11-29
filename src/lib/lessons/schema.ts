@@ -146,13 +146,19 @@ export const Diagram2DElementSchema = z.discriminatedUnion(
   ]
 );
 
-export const Diagram2DSpecSchema = z.object({
-  type: z.literal("diagram2d"),
-  theme: z.enum(["space", "sky", "lab", "blueprint", "warm"]).catch("blueprint").optional(),
-  title: z.string().optional(),
-  subtitle: z.string().optional(),
-  elements: z.array(Diagram2DElementSchema).min(1).max(60),
-});
+export const Diagram2DSpecSchema = z
+  .object({
+    type: z.literal("diagram2d"),
+    theme: z.enum(["space", "sky", "lab", "blueprint", "warm"]).catch("blueprint").optional(),
+    title: z.string().optional(),
+    subtitle: z.string().optional(),
+    svg: z.string().max(18000).optional(),
+    elements: z.array(Diagram2DElementSchema).max(60).optional(),
+  })
+  .refine(
+    (d) => Boolean((d.svg && d.svg.trim().length > 0) || (d.elements && d.elements.length > 0)),
+    { message: "diagram2d must include svg markup or elements" }
+  );
 
 export const Scene3DObjectSchema = z.object({
   id: z.string().min(1),
@@ -268,8 +274,8 @@ export const LessonSchema = z.object({
   topicId: z.string().min(1),
   title: LineSchema,
   steps: z.array(LessonStepSchema).min(3).max(6),
-  question: QuestionSchema,
-  reteach: z.tuple([ReteachSchema, ReteachSchema]),
+  question: QuestionSchema.optional(),
+  reteach: z.tuple([ReteachSchema, ReteachSchema]).optional(),
   source: z.enum(["library", "ai"]),
 });
 
@@ -301,12 +307,32 @@ export function sanitizeSvgPath(d: string): string {
   return cleaned.slice(0, 600) || "M 0 0";
 }
 
+/** Strip dangerous tags/attributes from AI-generated inline SVG markup. */
+export function sanitizeSvgMarkup(raw: string): string {
+  let s = raw
+    .replace(/<\?xml[\s\S]*?\?>/gi, "")
+    .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "");
+
+  // If the AI included an outer <svg ...> wrapper, unwrap its inner elements cleanly
+  const svgOpen = s.match(/<svg[^>]*>([\s\S]*)<\/svg>/i);
+  if (svgOpen?.[1]) s = svgOpen[1];
+  return s.trim().slice(0, 18000);
+}
+
 function clampDiagram2D(spec: Diagram2DSpec): Diagram2DSpec {
   return {
     ...spec,
     title: spec.title?.slice(0, 64),
     subtitle: spec.subtitle?.slice(0, 96),
-    elements: spec.elements.slice(0, 48).map((el) => {
+    svg: spec.svg ? sanitizeSvgMarkup(spec.svg) : undefined,
+    elements: (spec.elements ?? []).slice(0, 48).map((el) => {
       switch (el.kind) {
         case "rect":
           return {
@@ -508,21 +534,25 @@ export function validateLessonContent(lesson: Lesson): string[] {
     }
   });
 
-  checkAllThree(lesson.question.ask, "question.ask");
-  checkAllThree(lesson.question.hint, "question.hint");
-  if (collectLineTexts(lesson.question.hint).length === 0) {
-    errors.push("question.hint is empty");
+  if (lesson.question) {
+    checkAllThree(lesson.question.ask, "question.ask");
+    checkAllThree(lesson.question.hint, "question.hint");
+    if (collectLineTexts(lesson.question.hint).length === 0) {
+      errors.push("question.hint is empty");
+    }
+
+    if (lesson.question.harder) {
+      checkAllThree(lesson.question.harder.ask, "question.harder.ask");
+      checkAllThree(lesson.question.harder.hint, "question.harder.hint");
+    }
   }
 
-  if (lesson.question.harder) {
-    checkAllThree(lesson.question.harder.ask, "question.harder.ask");
-    checkAllThree(lesson.question.harder.hint, "question.harder.hint");
+  if (lesson.reteach) {
+    lesson.reteach.forEach((rt, idx) => {
+      rt.say.forEach((s, sIdx) => checkAllThree(s, `reteach[${idx}].say[${sIdx}]`));
+      checkAllThree(rt.reask, `reteach[${idx}].reask`);
+    });
   }
-
-  lesson.reteach.forEach((rt, idx) => {
-    rt.say.forEach((s, sIdx) => checkAllThree(s, `reteach[${idx}].say[${sIdx}]`));
-    checkAllThree(rt.reask, `reteach[${idx}].reask`);
-  });
 
   return errors;
 }

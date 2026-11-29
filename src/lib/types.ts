@@ -159,7 +159,9 @@ export interface Diagram2DSpec {
   theme?: DiagramTheme;
   title?: string;
   subtitle?: string;
-  elements: Diagram2DElement[];
+  /** Optional sanitized custom vector SVG markup inside 960x540 space. */
+  svg?: string;
+  elements?: Diagram2DElement[];
 }
 
 export type Scene3DTexture =
@@ -261,8 +263,8 @@ export interface Lesson {
   topicId: string;
   title: Line;
   steps: LessonStep[]; // 4 or 5 steps
-  question: Question;
-  reteach: [Reteach, Reteach]; // 2 alternate explanations
+  question?: Question;
+  reteach?: [Reteach, Reteach];
   source: "library" | "ai";
 }
 

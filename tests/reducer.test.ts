@@ -29,23 +29,8 @@ function bootToListenTopic(lang: "hi" | "hinglish" | "en" = "hinglish"): Machine
   ]);
 }
 
-function goToListenAnswer(): MachineState {
-  return runEvents(bootToListenTopic("hinglish"), [
-    { type: "SILENCE" }, // fail 1 -> RETRY_LISTEN_SPEAK
-    { type: "SPEECH_END" }, // LISTEN_TOPIC
-    { type: "SILENCE" }, // fail 2 -> TOPIC_GRID
-    { type: "SELECT_TOPIC", topicId: "fractions" }, // BUILD -> LESSON_STEP 0
-    { type: "SPEECH_END" }, // step 1
-    { type: "SPEECH_END" }, // step 2
-    { type: "SPEECH_END" }, // step 3
-    { type: "SPEECH_END" }, // step 4
-    { type: "SPEECH_END" }, // QUESTION_SPEAK
-    { type: "SPEECH_END" }, // LISTEN_ANSWER
-  ]);
-}
-
 describe("Voice Machine — Golden Path", () => {
-  it("runs end-to-end: greeting → topic → confirm → 5 pizza steps → ruko/aage → das → bar reteach → do bata aath → Shabaash", () => {
+  it("runs end-to-end: greeting -> topic -> confirm -> lesson steps -> ruko/aage -> FEEDBACK_CORRECT -> LISTEN_CHOICE (no forced quiz)", () => {
     // 1. Boot -> LANG_SELECT -> GREETING -> LISTEN_TOPIC
     let s = bootToListenTopic("hinglish");
     expect(s.phase).toBe("LISTEN_TOPIC");
@@ -62,7 +47,7 @@ describe("Voice Machine — Golden Path", () => {
     s = voiceReducer(s, { type: "SPEECH_END" });
     expect(s.phase).toBe("LISTEN_CONFIRM");
 
-    // 3. Child says 'haan' -> BUILD (instant library) -> LESSON_STEP 0
+    // 3. Child says 'haan' -> BUILD -> LESSON_STEP 0
     s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan", confidence: 0.95 });
     expect(s.phase).toBe("LESSON_STEP");
     expect(s.context.stepIndex).toBe(0);
@@ -79,41 +64,25 @@ describe("Voice Machine — Golden Path", () => {
     expect(s.phase).toBe("LESSON_STEP");
     expect(s.context.stepIndex).toBe(2);
 
-    // 5. Finish remaining steps (2 -> 3 -> 4 -> QUESTION_SPEAK)
+    // 5. Finish remaining steps (2 -> 3 -> 4 -> FEEDBACK_CORRECT -> LISTEN_CHOICE, skipping quiz)
     s = runEvents(s, [
       { type: "SPEECH_END" }, // step 3
       { type: "SPEECH_END" }, // step 4
-      { type: "SPEECH_END" }, // QUESTION_SPEAK
+      { type: "SPEECH_END" }, // FEEDBACK_CORRECT (lesson complete)
     ]);
-    expect(s.phase).toBe("QUESTION_SPEAK");
-
-    s = voiceReducer(s, { type: "SPEECH_END" });
-    expect(s.phase).toBe("LISTEN_ANSWER");
-
-    // 6. Wrong answer 'das' -> RETEACH_INTRO (chocolate bar)
-    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "das", confidence: 0.9 });
-    expect(s.phase).toBe("RETEACH_INTRO");
-    expect(s.context.lastMisconception).toBe("added-the-numbers");
-    expect(s.context.lesson?.reteach[0].visual.type).toBe("bundle");
-    expect(s.context.caption).toContain("Achha try");
-
-    // Step through reteach lines + re-ask -> LISTEN_ANSWER (reteachCount = 1)
-    s = runEvents(s, [
-      { type: "SPEECH_END" }, // RETEACH_SAY 0
-      { type: "SPEECH_END" }, // RETEACH_SAY 1
-      { type: "SPEECH_END" }, // RETEACH_REASK
-      { type: "SPEECH_END" }, // LISTEN_ANSWER
-    ]);
-    expect(s.phase).toBe("LISTEN_ANSWER");
-    expect(s.context.reteachCount).toBe(1);
-
-    // 7. Correct answer 'do bata aath' -> FEEDBACK_CORRECT -> LISTEN_CHOICE
-    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "do bata aath", confidence: 0.9 });
     expect(s.phase).toBe("FEEDBACK_CORRECT");
-    expect(s.context.caption.toLowerCase()).toContain("shabaash");
 
     s = voiceReducer(s, { type: "SPEECH_END" });
     expect(s.phase).toBe("LISTEN_CHOICE");
+
+    // 6. Asking a cross-question at LISTEN_CHOICE routes to ASK_FETCHING
+    const asked = voiceReducer(s, { type: "TRANSCRIPT", transcript: "1/2 ya 1/4 mein kaun bada hai?" });
+    expect(asked.phase).toBe("ASK_FETCHING");
+
+    // 7. Repeat command restarts step 0
+    const repeated = voiceReducer(s, { type: "COMMAND", command: "repeat" });
+    expect(repeated.phase).toBe("LESSON_STEP");
+    expect(repeated.context.stepIndex).toBe(0);
   });
 });
 
@@ -228,60 +197,6 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     expect(selfHarm.context.caption).toContain("1098");
   });
 
-  it("handles answer silence -> HINT_OFFER -> hint -> second silence -> GRACEFUL_EXIT", () => {
-    let s = goToListenAnswer();
-    expect(s.phase).toBe("LISTEN_ANSWER");
-
-    // 1st silence -> HINT_OFFER
-    s = voiceReducer(s, { type: "SILENCE" });
-    expect(s.phase).toBe("HINT_OFFER");
-
-    s = voiceReducer(s, { type: "SPEECH_END" });
-    expect(s.phase).toBe("LISTEN_HINT");
-
-    // Say yes -> HINT_SPEAK -> LISTEN_ANSWER
-    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan" });
-    expect(s.phase).toBe("HINT_SPEAK");
-    expect(s.context.hintUsed).toBe(true);
-
-    s = voiceReducer(s, { type: "SPEECH_END" });
-    expect(s.phase).toBe("LISTEN_ANSWER");
-
-    // 2nd silence -> GRACEFUL_EXIT
-    s = voiceReducer(s, { type: "SILENCE" });
-    expect(s.phase).toBe("GRACEFUL_EXIT");
-
-    // Go slower replays step 0 with slowerMode=true
-    s = voiceReducer(s, { type: "GO_SLOWER" });
-    expect(s.phase).toBe("LESSON_STEP");
-    expect(s.context.slowerMode).toBe(true);
-    expect(s.context.stepIndex).toBe(0);
-  });
-
-  it("goes to GRACEFUL_EXIT after MAX_RETEACH (2) unsuccessful re-teaches", () => {
-    let s = runEvents(goToListenAnswer(), [
-      // Wrong #1 -> Reteach 0
-      { type: "TRANSCRIPT", transcript: "das" },
-      { type: "SPEECH_END" },
-      { type: "SPEECH_END" },
-      { type: "SPEECH_END" },
-      { type: "SPEECH_END" }, // LISTEN_ANSWER (reteachCount=1)
-      // Wrong #2 -> Reteach 1 (NumberLine)
-      { type: "TRANSCRIPT", transcript: "chhe" },
-    ]);
-    expect(s.phase).toBe("RETEACH_INTRO");
-
-    s = runEvents(s, [
-      { type: "SPEECH_END" },
-      { type: "SPEECH_END" },
-      { type: "SPEECH_END" },
-      { type: "SPEECH_END" }, // LISTEN_ANSWER (reteachCount=2)
-      // Wrong #3 -> GRACEFUL_EXIT
-      { type: "TRANSCRIPT", transcript: "2" },
-    ]);
-    expect(s.phase).toBe("GRACEFUL_EXIT");
-  });
-
   it("handles NO_MIC and NETWORK_ERROR", () => {
     const s0 = bootToListenTopic("hinglish");
     const noMic = voiceReducer(s0, { type: "NO_MIC", error: "not-allowed" });
@@ -302,17 +217,22 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     expect(s1.context.lang).toBe("hi");
   });
 
-  it("handles harder question flow after FEEDBACK_CORRECT", () => {
-    let s = runEvents(goToListenAnswer(), [
-      { type: "TRANSCRIPT", transcript: "2/8" },
+  it("supports CHOICE_NEW_TOPIC and repeat after finishing a lesson", () => {
+    const s = runEvents(bootToListenTopic("hinglish"), [
+      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "SPEECH_END" },
+      { type: "TRANSCRIPT", transcript: "haan" },
+      { type: "SPEECH_END" }, // step 1
+      { type: "SPEECH_END" }, // step 2
+      { type: "SPEECH_END" }, // step 3
+      { type: "SPEECH_END" }, // step 4
+      { type: "SPEECH_END" }, // FEEDBACK_CORRECT
       { type: "SPEECH_END" }, // LISTEN_CHOICE
     ]);
     expect(s.phase).toBe("LISTEN_CHOICE");
 
-    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "mushkil sawal" });
-    expect(s.phase).toBe("QUESTION_SPEAK");
-    expect(s.context.usingHarderQuestion).toBe(true);
-    expect(s.context.caption).toContain("12");
+    const nextTopic = voiceReducer(s, { type: "CHOICE_NEW_TOPIC" });
+    expect(nextTopic.phase).toBe("TOPIC_GRID");
   });
 
   it("supports command-window mode, BARGE_IN, and auto-switch after 2 BARGE_IN_ERRORs", () => {

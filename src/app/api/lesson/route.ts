@@ -77,7 +77,7 @@ function normalizeRawLesson(raw: unknown): unknown {
     obj.steps = steps;
   }
 
-  // Ensure question.wrong only keeps valid WrongPattern objects
+  // question and reteach are optional — discard malformed quiz fields cleanly so visual lessons never fail
   if (obj.question && typeof obj.question === "object") {
     const q = { ...(obj.question as Record<string, unknown>) };
     if (Array.isArray(q.wrong)) {
@@ -93,10 +93,11 @@ function normalizeRawLesson(raw: unknown): unknown {
       q.wrong = [];
     }
     obj.question = q;
+  } else {
+    delete obj.question;
   }
 
-  // Ensure reteach has exactly 2 entries with valid visuals
-  if (Array.isArray(obj.reteach)) {
+  if (Array.isArray(obj.reteach) && obj.reteach.length > 0) {
     let rt = (obj.reteach as Array<Record<string, unknown>>).map((r) => ({
       ...r,
       visual: coerceVisual(r?.visual),
@@ -104,6 +105,8 @@ function normalizeRawLesson(raw: unknown): unknown {
     if (rt.length > 2) rt = rt.slice(0, 2);
     if (rt.length === 1) rt = [rt[0]!, rt[0]!];
     obj.reteach = rt;
+  } else {
+    delete obj.reteach;
   }
 
   return obj;
@@ -130,16 +133,18 @@ function clampAndValidateLesson(raw: unknown): {
       ...s,
       visual: clampVisualSpec(s.visual),
     })),
-    reteach: [
-      {
-        ...parsed.data.reteach[0],
-        visual: clampVisualSpec(parsed.data.reteach[0].visual),
-      },
-      {
-        ...parsed.data.reteach[1],
-        visual: clampVisualSpec(parsed.data.reteach[1].visual),
-      },
-    ],
+    reteach: parsed.data.reteach
+      ? [
+          {
+            ...parsed.data.reteach[0],
+            visual: clampVisualSpec(parsed.data.reteach[0].visual),
+          },
+          {
+            ...parsed.data.reteach[1],
+            visual: clampVisualSpec(parsed.data.reteach[1].visual),
+          },
+        ]
+      : undefined,
   };
 
   const contentErrors = validateLessonContent(lesson);

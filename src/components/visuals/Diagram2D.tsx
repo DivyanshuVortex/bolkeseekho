@@ -1,8 +1,8 @@
 "use client";
 // components/visuals/Diagram2D.tsx
 // Generic, high-craft declarative 2D vector diagram renderer (960x540 viewBox).
-// Supports themed backdrops, gradients, Bezier curves, wedges, animated flow arrows,
-// callouts with leader lines, and interactive label selection.
+// Supports BOTH sanitized vector SVG artwork (`spec.svg`) and structured primitives (`spec.elements`),
+// with ambient themed backdrops, gradients, Bezier curves, animated flow arrows, and interactive callouts.
 
 import React, { useId } from "react";
 import type {
@@ -18,6 +18,199 @@ export interface Diagram2DProps {
   spec: Diagram2DSpec;
   onSelectLabel?: (label: string) => void;
 }
+
+// ---------------------------------------------------------------------------
+// Strict, XSS-free pure TypeScript SVG markup -> React elements renderer
+// ---------------------------------------------------------------------------
+
+const ALLOWED_SVG_TAGS = new Set([
+  "g",
+  "defs",
+  "lineargradient",
+  "radialgradient",
+  "stop",
+  "filter",
+  "fegaussianblur",
+  "fedropshadow",
+  "femerge",
+  "femergenode",
+  "marker",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "path",
+  "text",
+  "tspan",
+]);
+
+const SVG_ATTR_MAP: Record<string, string> = {
+  id: "id",
+  class: "className",
+  x: "x",
+  y: "y",
+  dx: "dx",
+  dy: "dy",
+  x1: "x1",
+  y1: "y1",
+  x2: "x2",
+  y2: "y2",
+  cx: "cx",
+  cy: "cy",
+  r: "r",
+  rx: "rx",
+  ry: "ry",
+  fx: "fx",
+  fy: "fy",
+  width: "width",
+  height: "height",
+  d: "d",
+  points: "points",
+  fill: "fill",
+  stroke: "stroke",
+  "stroke-width": "strokeWidth",
+  "stroke-dasharray": "strokeDasharray",
+  "stroke-linecap": "strokeLinecap",
+  "stroke-linejoin": "strokeLinejoin",
+  opacity: "opacity",
+  "fill-opacity": "fillOpacity",
+  "stroke-opacity": "strokeOpacity",
+  transform: "transform",
+  offset: "offset",
+  "stop-color": "stopColor",
+  "stop-opacity": "stopOpacity",
+  "font-size": "fontSize",
+  "font-weight": "fontWeight",
+  "font-family": "fontFamily",
+  "letter-spacing": "letterSpacing",
+  "text-anchor": "textAnchor",
+  "dominant-baseline": "dominantBaseline",
+  "marker-end": "markerEnd",
+  "marker-start": "markerStart",
+  markerwidth: "markerWidth",
+  markerheight: "markerHeight",
+  refx: "refX",
+  refy: "refY",
+  orient: "orient",
+  viewbox: "viewBox",
+  gradientunits: "gradientUnits",
+  patternunits: "patternUnits",
+  stddeviation: "stdDeviation",
+  result: "result",
+  in: "in",
+  filter: "filter",
+};
+
+interface SvgAstNode {
+  tag: string;
+  props: Record<string, string>;
+  children: Array<SvgAstNode | string>;
+}
+
+function parseAttributes(rawAttrs: string): Record<string, string> {
+  const props: Record<string, string> = {};
+  const attrRe = /([a-zA-Z0-9:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let m: RegExpExecArray | null;
+  while ((m = attrRe.exec(rawAttrs)) !== null) {
+    const rawKey = m[1]!.toLowerCase();
+    const mapped = SVG_ATTR_MAP[rawKey];
+    if (!mapped) continue;
+    const val = (m[2] ?? m[3] ?? "").trim();
+    if (/javascript:/i.test(val)) continue;
+    props[mapped] = val;
+  }
+  return props;
+}
+
+function renderSvgMarkupToReact(markup: string, uid: string): React.ReactNode[] {
+  const root: SvgAstNode = { tag: "g", props: {}, children: [] };
+  const stack: SvgAstNode[] = [root];
+  const tokenRe = /<\/?([a-zA-Z0-9]+)([^>]*)>|([^<]+)/g;
+  let m: RegExpExecArray | null;
+
+  while ((m = tokenRe.exec(markup)) !== null) {
+    const full = m[0];
+    if (m[3]) {
+      const txt = m[3].replace(/\s+/g, " ");
+      if (txt.trim()) stack[stack.length - 1]!.children.push(txt);
+      continue;
+    }
+
+    const tagRaw = m[1]!;
+    const tagLower = tagRaw.toLowerCase();
+    const isClose = full.startsWith("</");
+    const isSelfClose = full.endsWith("/>");
+
+    if (!ALLOWED_SVG_TAGS.has(tagLower)) continue;
+
+    if (isClose) {
+      for (let i = stack.length - 1; i >= 1; i--) {
+        if (stack[i]!.tag.toLowerCase() === tagLower) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+
+    const reactTag =
+      tagLower === "lineargradient"
+        ? "linearGradient"
+        : tagLower === "radialgradient"
+          ? "radialGradient"
+          : tagLower === "fegaussianblur"
+            ? "feGaussianBlur"
+            : tagLower === "fedropshadow"
+              ? "feDropShadow"
+              : tagLower === "femerge"
+                ? "feMerge"
+                : tagLower === "femergenode"
+                  ? "feMergeNode"
+                  : tagLower;
+
+    const props = parseAttributes(m[2] ?? "");
+    // Namespace any SVG IDs inside markup so multi-step renders never collide
+    if (props.id) props.id = `${uid}-${props.id}`;
+    if (props.fill?.startsWith("url(#")) {
+      props.fill = props.fill.replace("url(#", `url(#${uid}-`);
+    }
+    if (props.stroke?.startsWith("url(#")) {
+      props.stroke = props.stroke.replace("url(#", `url(#${uid}-`);
+    }
+    if (props.filter?.startsWith("url(#")) {
+      props.filter = props.filter.replace("url(#", `url(#${uid}-`);
+    }
+    if (props.markerEnd?.startsWith("url(#")) {
+      props.markerEnd = props.markerEnd.replace("url(#", `url(#${uid}-`);
+    }
+    if (props.markerStart?.startsWith("url(#")) {
+      props.markerStart = props.markerStart.replace("url(#", `url(#${uid}-`);
+    }
+
+    const node: SvgAstNode = { tag: reactTag, props, children: [] };
+    stack[stack.length - 1]!.children.push(node);
+    if (!isSelfClose) stack.push(node);
+  }
+
+  let keyCounter = 0;
+  const toReact = (node: SvgAstNode | string): React.ReactNode => {
+    if (typeof node === "string") return node;
+    const key = `${uid}-n-${keyCounter++}`;
+    return React.createElement(
+      node.tag,
+      { ...node.props, key },
+      node.children.length > 0 ? node.children.map(toReact) : undefined
+    );
+  };
+
+  return root.children.map(toReact);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers for Structured Elements
+// ---------------------------------------------------------------------------
 
 function animClass(anim?: DiagramAnim): string | undefined {
   switch (anim) {
@@ -59,43 +252,49 @@ function wedgePath(cx: number, cy: number, r: number, startDeg: number, endDeg: 
 function themeBackdrop(theme: DiagramTheme = "blueprint"): {
   bgStart: string;
   bgEnd: string;
+  aura: string;
   gridColor: string;
   accent: string;
 } {
   switch (theme) {
     case "space":
       return {
-        bgStart: "#090f24",
+        bgStart: "#0b1128",
         bgEnd: "#030712",
-        gridColor: "rgba(148, 163, 184, 0.08)",
+        aura: "rgba(99, 102, 241, 0.16)",
+        gridColor: "rgba(148, 163, 184, 0.06)",
         accent: "#fbbf24",
       };
     case "sky":
       return {
-        bgStart: "#0f294a",
-        bgEnd: "#0c182c",
-        gridColor: "rgba(125, 211, 252, 0.08)",
+        bgStart: "#0e2a4d",
+        bgEnd: "#091529",
+        aura: "rgba(56, 189, 248, 0.18)",
+        gridColor: "rgba(125, 211, 252, 0.06)",
         accent: "#38bdf8",
       };
     case "lab":
       return {
-        bgStart: "#0b192c",
-        bgEnd: "#070f1d",
-        gridColor: "rgba(52, 211, 153, 0.09)",
+        bgStart: "#091d2e",
+        bgEnd: "#06101c",
+        aura: "rgba(16, 185, 129, 0.15)",
+        gridColor: "rgba(52, 211, 153, 0.07)",
         accent: "#34d399",
       };
     case "warm":
       return {
-        bgStart: "#1e1b2e",
-        bgEnd: "#0f172a",
-        gridColor: "rgba(251, 191, 36, 0.08)",
+        bgStart: "#1f1833",
+        bgEnd: "#0d1323",
+        aura: "rgba(245, 158, 11, 0.16)",
+        gridColor: "rgba(251, 191, 36, 0.06)",
         accent: "#fbbf24",
       };
     default:
       return {
-        bgStart: "#0f1e3a",
-        bgEnd: "#080f1f",
-        gridColor: "rgba(99, 102, 241, 0.1)",
+        bgStart: "#101e3a",
+        bgEnd: "#070e1d",
+        aura: "rgba(99, 102, 241, 0.18)",
+        gridColor: "rgba(99, 102, 241, 0.08)",
         accent: "#818cf8",
       };
   }
@@ -112,7 +311,7 @@ function renderPill(
     onClick?: () => void;
   }
 ) {
-  const width = Math.min(260, Math.max(54, text.length * 8.2 + 22));
+  const width = Math.min(265, Math.max(58, text.length * 8.2 + 24));
   const clampedX = Math.max(width / 2 + 10, Math.min(950 - width / 2, x));
   const clampedY = Math.max(22, Math.min(518, y));
 
@@ -123,12 +322,12 @@ function renderPill(
     >
       <rect
         x={clampedX - width / 2}
-        y={clampedY - 14}
+        y={clampedY - 14.5}
         width={width}
-        height={28}
-        rx={10}
-        fill={opts?.bg ?? "rgba(15, 23, 42, 0.9)"}
-        stroke={opts?.border ?? "rgba(248, 250, 252, 0.25)"}
+        height={29}
+        rx={12}
+        fill={opts?.bg ?? "rgba(15, 23, 42, 0.92)"}
+        stroke={opts?.border ?? "rgba(248, 250, 252, 0.28)"}
         strokeWidth={1.3}
       />
       <text
@@ -145,7 +344,7 @@ function renderPill(
   );
 }
 
-/** Convert any standalone Scene3D into a crisp 2D schematic if a step only carries 3D. */
+/** Convert standalone Scene3D into a crisp 2D schematic if a step lacks explicit diagram2d. */
 export function scene3dToDiagram2D(scene: Scene3DSpec): Diagram2DSpec {
   const clamped = clampVisualSpec(scene) as Scene3DSpec;
   const toX = (x: number) => 480 + x * 92;
@@ -181,7 +380,7 @@ export function scene3dToDiagram2D(scene: Scene3DSpec): Diagram2DSpec {
         y: py - bh / 2,
         w: bw,
         h: bh,
-        rx: obj.shape === "cylinder" ? 18 : 10,
+        rx: obj.shape === "cylinder" ? 18 : 12,
         fill: obj.color,
         stroke: "rgba(255,255,255,0.4)",
         strokeWidth: 2,
@@ -239,10 +438,11 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
   const uid = useId().replace(/:/g, "");
   const safeSpec = clampVisualSpec(spec) as Diagram2DSpec;
   const palette = themeBackdrop(safeSpec.theme);
+  const elems = safeSpec.elements ?? [];
 
   const arrowColors = Array.from(
     new Set(
-      safeSpec.elements
+      elems
         .filter((e): e is Extract<Diagram2DElement, { kind: "arrow" }> => e.kind === "arrow")
         .map((e) => e.color)
     )
@@ -267,6 +467,11 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
           <stop offset="0%" stopColor={palette.bgStart} />
           <stop offset="100%" stopColor={palette.bgEnd} />
         </linearGradient>
+
+        <radialGradient id={`${uid}-aura`} cx="50%" cy="46%" r="52%">
+          <stop offset="0%" stopColor={palette.aura} />
+          <stop offset="100%" stopColor="rgba(0,0,0,0)" />
+        </radialGradient>
 
         <pattern id={`${uid}-grid`} width="40" height="40" patternUnits="userSpaceOnUse">
           <path d="M 40 0 L 0 0 0 40" fill="none" stroke={palette.gridColor} strokeWidth="1" />
@@ -294,7 +499,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
           </marker>
         ))}
 
-        {safeSpec.elements.map((el, idx) => {
+        {elems.map((el, idx) => {
           if (
             (el.kind === "rect" ||
               el.kind === "circle" ||
@@ -320,33 +525,30 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
         })}
       </defs>
 
-      {/* Backdrop */}
+      {/* Ambient Backdrop */}
       <rect x="0" y="0" width="960" height="540" rx="18" fill={`url(#${uid}-bg)`} />
       <rect x="0" y="0" width="960" height="540" rx="18" fill={`url(#${uid}-grid)`} />
+      <rect x="0" y="0" width="960" height="540" rx="18" fill={`url(#${uid}-aura)`} />
 
       {/* Title Bar */}
       {safeSpec.title && (
         <g>
-          <text
-            x="480"
-            y="36"
-            textAnchor="middle"
-            fill="#f8fafc"
-            fontSize="20"
-            fontWeight="800"
-          >
+          <text x="480" y="34" textAnchor="middle" fill="#f8fafc" fontSize="20" fontWeight="800">
             {safeSpec.title}
           </text>
           {safeSpec.subtitle && (
-            <text x="480" y="58" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="600">
+            <text x="480" y="56" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="600">
               {safeSpec.subtitle}
             </text>
           )}
         </g>
       )}
 
-      {/* Scene Elements */}
-      {safeSpec.elements.map((el, idx) => {
+      {/* Custom Vector SVG Artwork */}
+      {safeSpec.svg && <g>{renderSvgMarkupToReact(safeSpec.svg, uid)}</g>}
+
+      {/* Structured Elements */}
+      {elems.map((el, idx) => {
         const cls = animClass(el.animate);
         const onLabelClick =
           onSelectLabel && "label" in el && el.label
@@ -370,16 +572,13 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   y={el.y}
                   width={el.w}
                   height={el.h}
-                  rx={el.rx ?? 12}
+                  rx={el.rx ?? 14}
                   fill={fill}
                   stroke={el.stroke}
                   strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
                   opacity={el.opacity ?? 1}
                 />
-                {el.label &&
-                  renderPill(el.label, cx, cy, {
-                    onClick: onLabelClick,
-                  })}
+                {el.label && renderPill(el.label, cx, cy, { onClick: onLabelClick })}
               </g>
             );
           }
@@ -387,11 +586,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
           case "circle": {
             const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
             return (
-              <g
-                key={idx}
-                className={cls}
-                style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}
-              >
+              <g key={idx} className={cls} style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}>
                 <circle
                   cx={el.cx}
                   cy={el.cy}
@@ -404,9 +599,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   filter={el.glow ? `url(#${uid}-glow)` : undefined}
                 />
                 {el.label &&
-                  renderPill(el.label, el.cx, el.cy + el.r + 22, {
-                    onClick: onLabelClick,
-                  })}
+                  renderPill(el.label, el.cx, el.cy + el.r + 22, { onClick: onLabelClick })}
               </g>
             );
           }
@@ -417,9 +610,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
               <g
                 key={idx}
                 className={cls}
-                transform={
-                  el.rotate ? `rotate(${el.rotate} ${el.cx} ${el.cy})` : undefined
-                }
+                transform={el.rotate ? `rotate(${el.rotate} ${el.cx} ${el.cy})` : undefined}
                 style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}
               >
                 <ellipse
@@ -434,9 +625,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   opacity={el.opacity ?? 1}
                 />
                 {el.label &&
-                  renderPill(el.label, el.cx, el.cy + el.ry + 22, {
-                    onClick: onLabelClick,
-                  })}
+                  renderPill(el.label, el.cx, el.cy + el.ry + 22, { onClick: onLabelClick })}
               </g>
             );
           }
@@ -446,11 +635,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
             const lx = el.cx + el.r * 0.62 * Math.cos(midDeg);
             const ly = el.cy + el.r * 0.62 * Math.sin(midDeg);
             return (
-              <g
-                key={idx}
-                className={cls}
-                style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}
-              >
+              <g key={idx} className={cls} style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}>
                 <path
                   d={wedgePath(el.cx, el.cy, el.r, el.startDeg, el.endDeg)}
                   fill={el.fill}
@@ -458,10 +643,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   strokeWidth={el.strokeWidth ?? 2.5}
                   opacity={el.opacity ?? 1}
                 />
-                {el.label &&
-                  renderPill(el.label, lx, ly, {
-                    onClick: onLabelClick,
-                  })}
+                {el.label && renderPill(el.label, lx, ly, { onClick: onLabelClick })}
               </g>
             );
           }
@@ -480,10 +662,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
                   opacity={el.opacity ?? 1}
                 />
-                {el.label &&
-                  renderPill(el.label, avgX, avgY, {
-                    onClick: onLabelClick,
-                  })}
+                {el.label && renderPill(el.label, avgX, avgY, { onClick: onLabelClick })}
               </g>
             );
           }
@@ -497,22 +676,13 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   fill={el.fill ?? "none"}
                   stroke={el.stroke ?? palette.accent}
                   strokeWidth={el.strokeWidth ?? 3.5}
-                  strokeDasharray={
-                    el.dashed || el.animate === "flow" ? "10 6" : undefined
-                  }
+                  strokeDasharray={el.dashed || el.animate === "flow" ? "10 6" : undefined}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   opacity={el.opacity ?? 1}
                 />
                 {el.label && (
-                  <text
-                    x="480"
-                    y="495"
-                    textAnchor="middle"
-                    fill="#cbd5e1"
-                    fontSize="13"
-                    fontWeight="700"
-                  >
+                  <text x="480" y="495" textAnchor="middle" fill="#cbd5e1" fontSize="13" fontWeight="700">
                     {el.label}
                   </text>
                 )}
@@ -544,9 +714,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                   fill="none"
                   stroke={el.color}
                   strokeWidth={el.strokeWidth ?? 3.5}
-                  strokeDasharray={
-                    el.dashed || el.animate === "flow" ? "9 6" : undefined
-                  }
+                  strokeDasharray={el.dashed || el.animate === "flow" ? "9 6" : undefined}
                   strokeLinecap="round"
                   markerEnd={markerUrl}
                   markerStart={el.bidirectional ? markerUrl : undefined}
@@ -575,12 +743,7 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
                       strokeWidth={1.6}
                       strokeDasharray="4 4"
                     />
-                    <circle
-                      cx={el.targetX}
-                      cy={el.targetY}
-                      r={4.5}
-                      fill={el.color ?? "#fbbf24"}
-                    />
+                    <circle cx={el.targetX} cy={el.targetY} r={4.5} fill={el.color ?? "#fbbf24"} />
                   </>
                 )}
                 {renderPill(el.text, el.x, el.y, {

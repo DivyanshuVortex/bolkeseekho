@@ -34,7 +34,7 @@ export const en: Strings = {
     { en: "Great effort! Let us try a different approach." },
   ],
   offerAfterCorrect: {
-    en: "Shall we try a slightly harder question, or a new topic?",
+    en: "Lesson complete! Ask any question about this visual, or pick a new topic.",
   },
   gracefulExit: {
     en: "That is okay, this one is a bit tricky. We can go slower, or come back later.",

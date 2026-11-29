@@ -294,7 +294,7 @@ function activeAi(ctx: MachineContext): boolean {
 }
 
 function currentQuestion(ctx: MachineContext): Question | undefined {
-  if (!ctx.lesson) return undefined;
+  if (!ctx.lesson?.question) return undefined;
   if (ctx.usingHarderQuestion && ctx.lesson.question.harder) {
     return ctx.lesson.question.harder;
   }
@@ -583,7 +583,30 @@ function enterLessonStep(state: MachineState, idx: number): MachineState {
   if (!lesson) return enterTopicGrid(state);
 
   if (idx >= lesson.steps.length) {
-    return enterQuestionSpeak(state);
+    // Finish the lesson cleanly without a forced end quiz: celebrate and invite doubts/new topics
+    const lang = state.context.activeLang;
+    const pack = getPack(lang);
+    const offerText = showLine(pack.offerAfterCorrect, lang);
+    const offerSpeech = sayLine(pack.offerAfterCorrect, lang);
+    return next(
+      state,
+      "FEEDBACK_CORRECT",
+      {
+        caption: offerText,
+        interimTranscript: "",
+        choiceButtonsProminent: false,
+      },
+      [
+        { type: "CANCEL_ALL" },
+        speakTextEffect(
+          offerText,
+          offerSpeech,
+          lang,
+          state.context.slowerMode,
+          state.context.interruptMode === "full-duplex"
+        ),
+      ]
+    );
   }
   const safeIdx = Math.max(0, idx);
   const step = lesson.steps[safeIdx]!;
@@ -645,7 +668,7 @@ function enterListenAnswer(state: MachineState): MachineState {
 function enterReteach(state: MachineState): MachineState {
   const lesson = state.context.lesson;
   const idx = state.context.reteachCount;
-  if (!lesson || idx >= MAX_RETEACH || !lesson.reteach[idx]) {
+  if (!lesson || idx >= MAX_RETEACH || !lesson.reteach?.[idx]) {
     return enterGracefulExit(state);
   }
 
@@ -1145,6 +1168,9 @@ export function voiceReducer(
     }
 
     if (event.command === "repeat") {
+      if (phase === "LISTEN_CHOICE") {
+        return enterLessonStep(state, 0);
+      }
       if (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED") {
         return enterLessonStep(state, ctx.stepIndex);
       }
@@ -1806,7 +1832,7 @@ export function voiceReducer(
 
     case "RETEACH_INTRO": {
       if (normalizedEvent.type === "SPEECH_END") {
-        const rt = ctx.lesson?.reteach[ctx.reteachCount];
+        const rt = ctx.lesson?.reteach?.[ctx.reteachCount];
         const line = rt?.say[0];
         if (!line) return enterListenAnswer(state);
         return next(
@@ -1824,7 +1850,7 @@ export function voiceReducer(
 
     case "RETEACH_SAY": {
       if (normalizedEvent.type === "SPEECH_END") {
-        const rt = ctx.lesson?.reteach[ctx.reteachCount];
+        const rt = ctx.lesson?.reteach?.[ctx.reteachCount];
         if (!rt) return enterListenAnswer(state);
         const nextLineIdx = ctx.reteachLineIndex + 1;
         if (nextLineIdx < rt.say.length) {
@@ -1874,18 +1900,8 @@ export function voiceReducer(
     }
 
     case "LISTEN_CHOICE": {
-      if (normalizedEvent.type === "CHOICE_HARDER") {
-        if (ctx.lesson?.question.harder) {
-          return enterQuestionSpeak(
-            next(
-              state,
-              phase,
-              { usingHarderQuestion: true, reteachCount: 0, hintUsed: false },
-              []
-            )
-          );
-        }
-        return enterListenTopic(state);
+      if (normalizedEvent.type === "COMMAND" && normalizedEvent.command === "repeat") {
+        return enterLessonStep(state, 0);
       }
       if (normalizedEvent.type === "CHOICE_NEW_TOPIC") {
         return enterTopicGrid(
@@ -1903,17 +1919,11 @@ export function voiceReducer(
         );
       }
       if (normalizedEvent.type === "TRANSCRIPT") {
-        const choice = detectPostCorrectChoice(normalizedEvent.transcript);
-        if (choice === "harder" && ctx.lesson?.question.harder) {
-          return enterQuestionSpeak(
-            next(
-              state,
-              phase,
-              { usingHarderQuestion: true, reteachCount: 0, hintUsed: false },
-              []
-            )
-          );
+        const cmd = detectCommand(normalizedEvent.transcript);
+        if (cmd === "repeat") {
+          return enterLessonStep(state, 0);
         }
+        const choice = detectPostCorrectChoice(normalizedEvent.transcript);
         if (choice === "new") {
           const pack = getPack(ctx.activeLang);
           return next(
@@ -1929,11 +1939,12 @@ export function voiceReducer(
             [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, ctx.activeLang)]
           );
         }
-        // Maybe they directly named a new topic!
+        // Check if they directly named another showcase topic
         const { match } = matchTopicAcrossAlternatives([
           { transcript: normalizedEvent.transcript },
         ]);
-        if (isStrongTopicMatch(match)) {
+        const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
+        if (isStrongTopicMatch(match) && match.topicId !== currentTopicId) {
           return handleTopicUtterance(
             state,
             normalizedEvent.transcript,
@@ -1941,8 +1952,9 @@ export function voiceReducer(
             normalizedEvent.confidence ?? 1
           );
         }
-        if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
-          return submitAsk(state, normalizedEvent.transcript);
+        // Any spoken question or curiosity routes smoothly into cross-question Q&A
+        if (normalizedEvent.transcript.trim()) {
+          return submitAsk(state, normalizedEvent.transcript.trim());
         }
         return next(state, phase, { choiceButtonsProminent: true }, []);
       }

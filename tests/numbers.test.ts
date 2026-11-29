@@ -39,7 +39,7 @@ describe("parseNumbersAndFractions", () => {
 });
 
 describe("evaluate against fractions lesson question", () => {
-  const q = LIBRARY_LESSONS.fractions!.question;
+  const q = LIBRARY_LESSONS.fractions!.question!;
 
   it("accepts 2/8 and all spoken equivalents (including 1/4)", () => {
     for (const ans of ["do bata aath", "2/8", "one fourth", "ek chauthai", "aath mein se do", "2 upon 8"]) {
@@ -78,7 +78,7 @@ describe("evaluate against fractions lesson question", () => {
   });
 
   it("evaluates solar-system showcase expected answers and wrong patterns", () => {
-    const solarQ = LIBRARY_LESSONS["solar-system"]!.question;
+    const solarQ = LIBRARY_LESSONS["solar-system"]!.question!;
     expect(evaluate("Budh grah", solarQ.expected, solarQ.wrong)).toEqual({ verdict: "correct" });
     expect(evaluate("earth", solarQ.expected, solarQ.wrong)).toEqual({
       verdict: "wrong",

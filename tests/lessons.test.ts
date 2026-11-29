@@ -7,6 +7,7 @@ import {
   validateLessonContent,
   clampVisualSpec,
   sanitizeSvgPath,
+  sanitizeSvgMarkup,
 } from "@/lib/lessons/schema";
 
 describe("Showcase library lessons validation (2 showcases)", () => {
@@ -39,12 +40,17 @@ describe("Showcase library lessons validation (2 showcases)", () => {
 });
 
 describe("clampVisualSpec & sanitizeSvgPath (generic 2D & 3D engines)", () => {
-  it("strips unsafe characters from SVG paths", () => {
+  it("strips unsafe characters from SVG paths and full SVG markup", () => {
     const cleaned = sanitizeSvgPath('M 10 20 <script>alert(1)</script> L 100 200 Z');
     expect(cleaned).not.toContain("<");
     expect(cleaned).not.toContain("script");
     expect(cleaned).toContain("M 10 20");
     expect(cleaned).toContain("L 100 200 Z");
+
+    const markup = sanitizeSvgMarkup('<svg viewBox="0 0 960 540"><script>evil()</script><circle cx="100" cy="100" r="40" onclick="alert(1)" fill="#38bdf8"/></svg>');
+    expect(markup).not.toContain("<script");
+    expect(markup).not.toContain("onclick");
+    expect(markup).toContain('<circle cx="100" cy="100" r="40"');
   });
 
   it("clamps diagram2d coordinates to 960x540 and caps elements", () => {
@@ -60,7 +66,7 @@ describe("clampVisualSpec & sanitizeSvgPath (generic 2D & 3D engines)", () => {
       })),
     });
     expect(clamped.type).toBe("diagram2d");
-    if (clamped.type === "diagram2d") {
+    if (clamped.type === "diagram2d" && clamped.elements) {
       expect(clamped.elements.length).toBe(48);
       const first = clamped.elements[0]!;
       if (first.kind === "circle") {

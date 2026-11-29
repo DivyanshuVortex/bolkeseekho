@@ -162,7 +162,7 @@ function diagram2dToScene3D(d2: Diagram2DSpec): Scene3DSpec {
   const objects: Scene3DObject[] = [];
   const arrows: Scene3DSpec["arrows"] = [];
 
-  d2.elements.slice(0, 20).forEach((el, idx) => {
+  (d2.elements ?? []).slice(0, 20).forEach((el, idx) => {
     if (el.kind === "rect") {
       objects.push({
         id: `d2-r-${idx}`,
@@ -311,7 +311,7 @@ function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
   }));
 
   return {
-    cameraPos: [0, 3.0, 8.8],
+    cameraPos: [0, 2.35, 7.6],
     theme: s3d.theme ?? "studio",
     orbitRings: Array.from(orbitRingsMap.values()),
     particles: s3d.particles ?? [],
@@ -512,7 +512,20 @@ function runSoftware3D(
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    // Theme background
+    // Theme background + ambient studio aura
+    const auraGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+    auraGrad.addColorStop(
+      0,
+      blueprint.theme === "lab"
+        ? "rgba(16, 185, 129, 0.16)"
+        : blueprint.theme === "sky"
+          ? "rgba(56, 189, 248, 0.16)"
+          : "rgba(99, 102, 241, 0.16)"
+    );
+    auraGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = auraGrad;
+    ctx.fillRect(0, 0, w, h);
+
     if (blueprint.theme === "space") {
       ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
       for (const st of stars) {
@@ -737,13 +750,32 @@ function runSoftware3D(
         ctx.closePath();
         ctx.stroke();
       } else if (ent.kind === "tube" && ent.points && ent.points.length >= 2) {
-        ctx.strokeStyle = ent.color;
-        ctx.lineWidth = Math.max(4, ent.radius * pxPerUnit * 0.45);
+        const worldPts = ent.points.map((pt3) => pt3.clone().add(wp));
+        const sampled =
+          worldPts.length >= 2
+            ? new THREE.CatmullRomCurve3(worldPts).getPoints(28)
+            : worldPts;
+        const tubeW = Math.max(5, ent.radius * pxPerUnit * 0.42);
+        // Subtle outer glow
+        ctx.strokeStyle = shadeHex(ent.color, 0.75);
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = tubeW * 2.1;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
         ctx.beginPath();
-        ent.points.forEach((pt3, i) => {
-          const pp = projectVec(pt3.clone().add(wp));
+        sampled.forEach((p3, i) => {
+          const pp = projectVec(p3);
+          if (i === 0) ctx.moveTo(pp.x, pp.y);
+          else ctx.lineTo(pp.x, pp.y);
+        });
+        ctx.stroke();
+        // Crisp bright tube core
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = ent.color;
+        ctx.lineWidth = tubeW;
+        ctx.beginPath();
+        sampled.forEach((p3, i) => {
+          const pp = projectVec(p3);
           if (i === 0) ctx.moveTo(pp.x, pp.y);
           else ctx.lineTo(pp.x, pp.y);
         });
@@ -798,7 +830,14 @@ function runSoftware3D(
       }
 
       if (ent.label) {
-        const ly = centerProj.y - Math.max(14, pxR * 0.9) - 14;
+        let ly = centerProj.y - Math.max(14, pxR * 0.9) - 16;
+        // Nudge overlapping pills apart vertically so labels never stack on one another
+        for (const prev of hitBoxes) {
+          if (Math.abs(centerProj.x - prev.x) < 110 && Math.abs(ly - (prev.y - prev.r - 16)) < 26) {
+            ly -= 28;
+          }
+        }
+        ly = Math.max(46, Math.min(h - 24, ly));
         drawPillLabel(ctx, ent.label, centerProj.x, ly);
         hitBoxes.push({ label: ent.label, x: centerProj.x, y: centerProj.y, r: Math.max(16, pxR) });
       }

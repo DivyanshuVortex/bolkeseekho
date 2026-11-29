@@ -88,7 +88,7 @@ function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string }
     phase === "RETEACH_SAY" ||
     phase === "RETEACH_REASK"
   ) {
-    const rt = lesson.reteach[ctx.reteachCount];
+    const rt = lesson.reteach?.[ctx.reteachCount];
     if (rt) return { spec: rt.visual, key: `reteach-${ctx.reteachCount}` };
   }
 
@@ -102,7 +102,7 @@ function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string }
     phase === "LISTEN_CHOICE"
   ) {
     if (ctx.reteachCount > 0) {
-      const rt = lesson.reteach[ctx.reteachCount - 1];
+      const rt = lesson.reteach?.[ctx.reteachCount - 1];
       if (rt) return { spec: rt.visual, key: `reteach-${ctx.reteachCount - 1}` };
     }
     const lastStep = lesson.steps[lesson.steps.length - 1];
@@ -676,8 +676,8 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   prominent={ctx.choiceButtonsProminent}
                   options={[
                     {
-                      label: ui.harderQuestion,
-                      onClick: () => dispatch({ type: "CHOICE_HARDER" }),
+                      label: `💬 ${ui.askDoubt}`,
+                      onClick: () => dispatch({ type: "START_ASK" }),
                       primary: true,
                     },
                     {
@@ -688,19 +688,19 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 />
                 <button
                   type="button"
-                  onClick={() => dispatch({ type: "START_ASK" })}
+                  onClick={() => dispatch({ type: "COMMAND", command: "repeat" })}
                   style={{
-                    minHeight: "48px",
+                    minHeight: "44px",
                     borderRadius: "0.75rem",
-                    border: "1px solid #6366f1",
-                    background: "#312e81",
-                    color: "#e0e7ff",
+                    border: "1px solid #334155",
+                    background: "rgba(30, 41, 59, 0.85)",
+                    color: "#e2e8f0",
                     fontWeight: 700,
-                    fontSize: "0.92rem",
+                    fontSize: "0.9rem",
                     cursor: "pointer",
                   }}
                 >
-                  💬 {ui.askDoubt}
+                  🔄 {ui.phirSe}
                 </button>
               </div>
             )}

@@ -72,9 +72,9 @@ export const hi: Strings = {
     },
   ],
   offerAfterCorrect: {
-    hi: "अब थोड़ा मुश्किल सवाल करें, या नया टॉपिक?",
-    roman: "Ab thoda mushkil sawal try karein, ya naya topic?",
-    en: "Shall we try a slightly harder question, or a new topic?",
+    hi: "यह लेसन पूरा हुआ! अब इस पर कोई भी सवाल पूछो, या नया टॉपिक चुनो।",
+    roman: "Yeh lesson poora hua! Ab is par koi bhi sawal poochho, ya naya topic chuno.",
+    en: "Lesson complete! Ask any question about this topic, or pick a new topic.",
   },
   gracefulExit: {
     hi: "कोई बात नहीं, यह थोड़ा मुश्किल है। चलो धीरे-धीरे चलते हैं, या बाद में वापस आते हैं।",
