@@ -19,9 +19,9 @@ export function ChoiceButtons({ options, prominent }: ChoiceButtonsProps) {
     <div
       style={{
         display: "flex",
-        gap: "0.75rem",
+        gap: "12px",
         width: "100%",
-        padding: "0 0.75rem",
+        padding: "0 4px",
       }}
     >
       {options.map((opt, idx) => (
@@ -31,14 +31,16 @@ export function ChoiceButtons({ options, prominent }: ChoiceButtonsProps) {
           onClick={opt.onClick}
           style={{
             flex: 1,
-            minHeight: "60px",
-            padding: "0.65rem 0.75rem",
-            borderRadius: "0.85rem",
-            border: `2px solid ${
-              opt.primary || prominent ? "var(--color-primary)" : "#475569"
-            }`,
-            background: opt.primary ? "#78350f" : "var(--color-surface)",
-            color: "var(--color-text)",
+            minHeight: "56px",
+            padding: "12px 16px",
+            borderRadius: "var(--radius-control)",
+            border: opt.primary
+              ? "2px solid var(--vermillion)"
+              : prominent
+              ? "2px solid var(--vermillion-deep)"
+              : "var(--border-ink)",
+            background: opt.primary ? "var(--vermillion)" : "var(--paper)",
+            color: opt.primary ? "var(--white)" : "var(--ink)",
             fontSize: "1rem",
             fontWeight: 700,
             cursor: "pointer",
@@ -51,4 +53,3 @@ export function ChoiceButtons({ options, prominent }: ChoiceButtonsProps) {
     </div>
   );
 }
-

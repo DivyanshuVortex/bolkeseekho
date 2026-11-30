@@ -27,9 +27,9 @@ export function TextFallback({ lang, onSubmit }: TextFallbackProps) {
       onSubmit={handleSubmit}
       style={{
         display: "flex",
-        gap: "0.5rem",
+        gap: "8px",
         width: "100%",
-        padding: "0 0.75rem",
+        padding: "0 4px",
       }}
     >
       <input
@@ -41,11 +41,11 @@ export function TextFallback({ lang, onSubmit }: TextFallbackProps) {
         style={{
           flex: 1,
           minHeight: "48px",
-          padding: "0.5rem 0.8rem",
-          borderRadius: "0.75rem",
-          border: "1px solid #475569",
-          background: "#0f172a",
-          color: "var(--color-text)",
+          padding: "8px 12px",
+          borderRadius: "var(--radius-control)",
+          border: "var(--border-ink)",
+          background: "var(--paper)",
+          color: "var(--ink)",
           fontSize: "1rem",
         }}
       />
@@ -54,11 +54,11 @@ export function TextFallback({ lang, onSubmit }: TextFallbackProps) {
         style={{
           minHeight: "48px",
           minWidth: "72px",
-          padding: "0.5rem 0.9rem",
-          borderRadius: "0.75rem",
-          border: "none",
-          background: "var(--color-primary)",
-          color: "#0f172a",
+          padding: "8px 16px",
+          borderRadius: "var(--radius-control)",
+          border: "2px solid var(--vermillion)",
+          background: "var(--vermillion)",
+          color: "var(--white)",
           fontWeight: 700,
           fontSize: "0.95rem",
           cursor: "pointer",
@@ -70,4 +70,3 @@ export function TextFallback({ lang, onSubmit }: TextFallbackProps) {
     </form>
   );
 }
-

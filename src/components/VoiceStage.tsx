@@ -2,6 +2,16 @@
 // components/VoiceStage.tsx — full-screen responsive 3D/2D voice & cross-question stage
 
 import React, { useState, useCallback, useEffect } from "react";
+import {
+  Box,
+  Flame,
+  Globe,
+  Home,
+  Shapes,
+  Sparkles,
+  VolumeX,
+  WifiOff,
+} from "lucide-react";
 import { getPack, showLine } from "@/lib/i18n";
 import { TOPICS } from "@/lib/lessons";
 import { renderVisual, ThreeSceneLazy } from "@/components/visuals/registry";
@@ -238,166 +248,108 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   };
 
   return (
-    <main className="bks-shell bg-red-500">
+    <main className="bks-shell">
       {/* Full-Width Top Bar */}
-      <header
-        style={{
-          width: "100%",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "0.55rem 1rem",
-          borderBottom: "1px solid rgba(148,163,184,0.16)",
-          background: "rgba(15, 23, 42, 0.92)",
-          flexShrink: 0,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+      <header className="bks-header">
+        <div className="bks-header-group">
           <button
             type="button"
+            className="bks-header-pill bks-header-pill--home"
             onClick={() => dispatch({ type: "HOME" })}
             aria-label="Home"
-            style={{
-              background: "rgba(30,41,59,0.75)",
-              border: "1px solid rgba(148,163,184,0.22)",
-              borderRadius: "0.75rem",
-              color: "var(--color-text)",
-              fontSize: "1.1rem",
-              cursor: "pointer",
-              minWidth: "44px",
-              minHeight: "44px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              touchAction: "manipulation",
-            }}
           >
-            🏠
+            <Home size={18} strokeWidth={2.2} aria-hidden />
           </button>
 
-          <span
-            style={{
-              fontWeight: 800,
-              fontSize: "1.15rem",
-              letterSpacing: "-0.01em",
-              color: "var(--color-caption)",
-            }}
-          >
-            BolKeSeekho
-          </span>
+          <span className="bks-wordmark">BolKeSeekho</span>
 
           {ctx.topicsExploredCount >= 1 && (
             <span
+              className="bks-header-pill bks-header-pill--streak"
               title={
                 lang === "en"
                   ? `${ctx.topicsExploredCount} topics explored`
                   : `${ctx.topicsExploredCount} topics seekhe`
               }
-              style={{
-                fontSize: "0.74rem",
-                fontWeight: 700,
-                padding: "0.2rem 0.55rem",
-                borderRadius: "999px",
-                background:
-                  ctx.topicsExploredCount >= 5
-                    ? "rgba(245, 158, 11, 0.22)"
-                    : "rgba(30, 41, 59, 0.85)",
-                border: `1px solid ${
-                  ctx.topicsExploredCount >= 5
-                    ? "rgba(245, 158, 11, 0.65)"
-                    : "rgba(148, 163, 184, 0.25)"
-                }`,
-                color: ctx.topicsExploredCount >= 5 ? "#fde68a" : "#cbd5e1",
-              }}
+              aria-label={
+                lang === "en"
+                  ? `${ctx.topicsExploredCount} topics explored`
+                  : `${ctx.topicsExploredCount} topics seekhe`
+              }
             >
-              🔥 {ctx.topicsExploredCount}{" "}
-              {lang === "en"
-                ? ctx.topicsExploredCount === 1
-                  ? "topic"
-                  : "topics"
-                : "topics"}
+              <Flame size={15} strokeWidth={2.2} aria-hidden />
+              <span>{ctx.topicsExploredCount}</span>
+              <span className="bks-header-label">
+                {ctx.topicsExploredCount === 1 ? "topic" : "topics"}
+              </span>
             </span>
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <div className="bks-header-group">
           {/* 3D / 2D SVG Toggle */}
           <button
             type="button"
+            className={`bks-header-pill ${
+              renderMode === "3d" ? "bks-header-pill--active" : ""
+            }`}
             onClick={() => setRenderMode((m) => (m === "3d" ? "2d" : "3d"))}
             aria-label="Toggle 3D or 2D visuals"
-            style={{
-              background: renderMode === "3d" ? "#312e81" : "var(--color-surface)",
-              border: `1px solid ${renderMode === "3d" ? "#6366f1" : "#475569"}`,
-              borderRadius: "999px",
-              color: "#e0e7ff",
-              fontSize: "0.8rem",
-              fontWeight: 700,
-              padding: "0.3rem 0.7rem",
-              cursor: "pointer",
-              minHeight: "36px",
-              touchAction: "manipulation",
-            }}
           >
-            {renderMode === "3d" ? "🧊 3D" : "📐 2D"}
+            {renderMode === "3d" ? (
+              <Box size={16} strokeWidth={2.2} aria-hidden />
+            ) : (
+              <Shapes size={16} strokeWidth={2.2} aria-hidden />
+            )}
+            <span className="bks-header-label">
+              {renderMode === "3d" ? "3D" : "2D"}
+            </span>
           </button>
 
           <button
             type="button"
+            className="bks-header-pill"
             onClick={() => setShowLangPicker(true)}
             aria-label="Change language"
-            style={{
-              background: "var(--color-surface)",
-              border: "1px solid rgba(245,158,11,0.45)",
-              borderRadius: "999px",
-              color: "var(--color-text)",
-              fontSize: "0.82rem",
-              fontWeight: 700,
-              padding: "0.3rem 0.75rem",
-              cursor: "pointer",
-              minHeight: "36px",
-              touchAction: "manipulation",
-            }}
           >
-            {ctx.lang === "hi"
-              ? "हिन्दी"
-              : ctx.lang === "hinglish"
-              ? "Hinglish"
-              : "English"}
+            <Globe size={16} strokeWidth={2.2} aria-hidden />
+            <span className="bks-header-label">
+              {ctx.lang === "hi"
+                ? "हिन्दी"
+                : ctx.lang === "hinglish"
+                ? "Hinglish"
+                : "English"}
+            </span>
           </button>
 
           <span
+            className={`bks-header-pill ${
+              aiActive ? "bks-header-pill--ai" : "bks-header-pill--offline"
+            }`}
             title={
               aiActive
                 ? "AI mode active"
                 : "Offline library mode — set LLM_API_KEY in .env.local to enable AI"
             }
-            style={{
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              padding: "0.28rem 0.65rem",
-              borderRadius: "999px",
-              background: aiActive ? "#064e3b" : "rgba(30,41,59,0.9)",
-              color: aiActive ? "#6ee7b7" : "#94a3b8",
-              border: `1px solid ${aiActive ? "#10b981" : "#334155"}`,
-            }}
+            aria-label={aiActive ? ui.aiLabel : ui.offlineLabel}
           >
-            {aiActive ? ui.aiLabel : ui.offlineLabel}
+            {aiActive ? (
+              <Sparkles size={15} strokeWidth={2.2} aria-hidden />
+            ) : (
+              <WifiOff size={15} strokeWidth={2.2} aria-hidden />
+            )}
+            <span className="bks-header-label">
+              {aiActive ? ui.aiLabel : ui.offlineLabel}
+            </span>
           </span>
         </div>
       </header>
 
       {/* Captions-only notice */}
       {ctx.capabilities.ttsMode === "captions-only" && (
-        <div
-          style={{
-            fontSize: "0.75rem",
-            color: "#94a3b8",
-            textAlign: "center",
-            padding: "0.15rem 0.5rem 0",
-          }}
-        >
-          🔇 {showLine(pack.soundUnavailable, lang)}
+        <div className="bks-captions-banner">
+          <VolumeX size={14} strokeWidth={2.2} aria-hidden />
+          <span>{showLine(pack.soundUnavailable, lang)}</span>
         </div>
       )}
 
@@ -424,11 +376,11 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 style={{
                   fontSize: "0.82rem",
                   fontWeight: 700,
-                  color: "#cbd5e1",
-                  background: "rgba(15,23,42,0.75)",
-                  padding: "0.25rem 0.65rem",
-                  borderRadius: "999px",
-                  border: "1px solid rgba(148,163,184,0.2)",
+                  color: "var(--ink)",
+                  background: "var(--paper)",
+                  padding: "4px 12px",
+                  borderRadius: "var(--radius-pill)",
+                  border: "var(--border-ink)",
                   maxWidth: "58%",
                   whiteSpace: "nowrap",
                   overflow: "hidden",
@@ -439,16 +391,16 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               </span>
 
               {showStepProgress && (
-                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                   {Array.from({ length: totalSteps }, (_, idx) => (
                     <span
                       key={idx}
                       style={{
                         width: idx === ctx.stepIndex ? "20px" : "8px",
                         height: "8px",
-                        borderRadius: "999px",
+                        borderRadius: "var(--radius-pill)",
                         background:
-                          idx <= ctx.stepIndex ? "var(--color-primary)" : "#334155",
+                          idx <= ctx.stepIndex ? "var(--sun)" : "var(--ink-soft)",
                       }}
                     />
                   ))}
@@ -505,35 +457,36 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               style={{
                 width: "100%",
                 maxWidth: "460px",
-                padding: "1.5rem",
-                borderRadius: "1rem",
-                background: "rgba(15, 23, 42, 0.85)",
-                border: "1px solid rgba(245, 158, 11, 0.35)",
+                padding: "24px",
+                borderRadius: "var(--radius-card)",
+                background: "var(--paper)",
+                color: "var(--ink)",
+                border: "var(--border-ink)",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
-                gap: "0.9rem",
+                gap: "12px",
                 textAlign: "center",
               }}
             >
               <div style={{ fontSize: "2.4rem" }} className="bks-lit-pulse" aria-hidden>
                 🧠
               </div>
-              <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "var(--color-caption)" }}>
+              <div style={{ fontFamily: "var(--font-display)", fontSize: "1.1rem", fontWeight: 800, color: "var(--ink)" }}>
                 {ctx.candidateTopic?.label ?? "..."}
               </div>
-              <div style={{ fontSize: "0.92rem", color: "#cbd5e1", minHeight: "1.4em" }}>
+              <div style={{ fontSize: "0.92rem", color: "var(--ink-soft)", minHeight: "1.4em" }}>
                 {ui.buildStages[buildStageIdx]}
               </div>
-              <div style={{ display: "flex", gap: "0.4rem", width: "100%", maxWidth: "260px" }}>
+              <div style={{ display: "flex", gap: "8px", width: "100%", maxWidth: "260px" }}>
                 {[0, 1, 2, 3].map((idx) => (
                   <span
                     key={idx}
                     style={{
                       flex: 1,
                       height: "6px",
-                      borderRadius: "999px",
-                      background: idx <= buildStageIdx ? "var(--color-primary)" : "#334155",
+                      borderRadius: "var(--radius-pill)",
+                      background: idx <= buildStageIdx ? "var(--vermillion)" : "var(--sage)",
                       transition: "background 0.3s ease",
                     }}
                   />
@@ -557,10 +510,10 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                     <span
                       style={{
                         position: "absolute",
-                        bottom: "0.25rem",
-                        right: "0.5rem",
-                        fontSize: "0.72rem",
-                        color: "#94a3b8",
+                        bottom: "4px",
+                        right: "8px",
+                        fontSize: "0.75rem",
+                        color: "var(--cream)",
                         pointerEvents: "none",
                       }}
                     >
@@ -570,15 +523,15 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                       <span
                         style={{
                           position: "absolute",
-                          bottom: "0.35rem",
-                          left: "0.6rem",
+                          bottom: "4px",
+                          left: "8px",
                           fontSize: "0.76rem",
                           fontWeight: 700,
-                          color: "#fef08a",
-                          background: "rgba(15, 23, 42, 0.88)",
-                          border: "1px solid rgba(245, 158, 11, 0.65)",
-                          borderRadius: "999px",
-                          padding: "0.2rem 0.65rem",
+                          color: "var(--ink)",
+                          background: "var(--sun)",
+                          border: "var(--border-ink)",
+                          borderRadius: "var(--radius-pill)",
+                          padding: "4px 12px",
                           pointerEvents: "none",
                         }}
                       >
@@ -604,19 +557,19 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: "0.75rem",
-                    padding: "0.45rem 0.8rem",
-                    borderRadius: "0.8rem",
-                    background: "rgba(15, 23, 42, 0.9)",
-                    border: "1px solid rgba(56, 189, 248, 0.45)",
+                    gap: "12px",
+                    padding: "8px 12px",
+                    borderRadius: "var(--radius-control)",
+                    background: "var(--paper)",
+                    border: "var(--border-ink)",
                     flexShrink: 0,
                   }}
                 >
-                  <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "#e0f2fe" }}>
+                  <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--ink)" }}>
                     🎛️ {showLine(stepControl.label, lang)}
                   </span>
                   {stepControl.kind === "slider" ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flex: 1, maxWidth: "280px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, maxWidth: "280px" }}>
                       <input
                         type="range"
                         aria-label={showLine(stepControl.label, lang)}
@@ -625,9 +578,9 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                         step={((stepControl.max ?? 100) - (stepControl.min ?? 0)) <= 10 ? 0.5 : 1}
                         value={controlValue}
                         onChange={(e) => setControlValue(Number(e.target.value))}
-                        style={{ flex: 1, accentColor: "#38bdf8", cursor: "pointer" }}
+                        style={{ flex: 1, accentColor: "var(--vermillion)", cursor: "pointer" }}
                       />
-                      <span style={{ fontSize: "0.8rem", fontWeight: 800, color: "#7dd3fc", minWidth: "3.4rem", textAlign: "right" }}>
+                      <span style={{ fontSize: "0.85rem", fontWeight: 800, color: "var(--vermillion-deep)", minWidth: "3.4rem", textAlign: "right" }}>
                         {controlValue}
                         {stepControl.unit ? ` ${stepControl.unit}` : ""}
                       </span>
@@ -637,13 +590,13 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                       type="button"
                       onClick={() => setControlValue(controlValue > 0.5 ? 0 : 1)}
                       style={{
-                        padding: "0.35rem 0.9rem",
-                        borderRadius: "999px",
-                        border: `1.5px solid ${controlValue > 0.5 ? "#10b981" : "#64748b"}`,
-                        background: controlValue > 0.5 ? "rgba(16, 185, 129, 0.25)" : "rgba(30, 41, 59, 0.9)",
-                        color: controlValue > 0.5 ? "#6ee7b7" : "#cbd5e1",
-                        fontSize: "0.8rem",
-                        fontWeight: 800,
+                        padding: "4px 16px",
+                        borderRadius: "var(--radius-pill)",
+                        border: controlValue > 0.5 ? "2px solid var(--leaf)" : "var(--border-ink)",
+                        background: controlValue > 0.5 ? "var(--leaf)" : "var(--cream)",
+                        color: controlValue > 0.5 ? "var(--white)" : "var(--ink)",
+                        fontSize: "0.85rem",
+                        fontWeight: 700,
                         cursor: "pointer",
                         touchAction: "manipulation",
                       }}
@@ -664,24 +617,24 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               {showQuickCheck && activeStep?.quickCheck && (
                 <div
                   style={{
-                    background: "rgba(15, 23, 42, 0.92)",
-                    border: "1px solid rgba(245, 158, 11, 0.5)",
-                    borderRadius: "0.85rem",
-                    padding: "0.55rem 0.75rem",
+                    background: "var(--paper)",
+                    border: "var(--border-ink)",
+                    borderRadius: "var(--radius-card)",
+                    padding: "8px 12px",
                     display: "flex",
                     flexDirection: "column",
-                    gap: "0.45rem",
+                    gap: "8px",
                     flexShrink: 0,
                   }}
                 >
-                  <div style={{ fontSize: "0.84rem", fontWeight: 800, color: "#fef3c7" }}>
+                  <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--ink)" }}>
                     ⚡ {showLine(activeStep.quickCheck.prompt, lang)}
                   </div>
                   <div
                     style={{
                       display: "grid",
                       gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                      gap: "0.4rem",
+                      gap: "8px",
                     }}
                   >
                     {activeStep.quickCheck.choices.map((ch, idx) => {
@@ -697,29 +650,27 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                             dispatch({ type: "QUICK_CHECK_ANSWER", choiceIndex: cIdx })
                           }
                           style={{
-                            padding: "0.42rem 0.5rem",
-                            borderRadius: "0.65rem",
-                            border: `1.5px solid ${
-                              showRightHighlight
-                                ? "#10b981"
-                                : isChosen
-                                  ? "#f59e0b"
-                                  : "rgba(148, 163, 184, 0.35)"
-                            }`,
-                            background: showRightHighlight
-                              ? "rgba(16, 185, 129, 0.25)"
+                            padding: "8px",
+                            borderRadius: "var(--radius-control)",
+                            border: showRightHighlight
+                              ? "2px solid var(--leaf)"
                               : isChosen
-                                ? "rgba(245, 158, 11, 0.22)"
-                                : "rgba(30, 41, 59, 0.85)",
-                            color: "#f8fafc",
-                            fontSize: "0.78rem",
+                                ? "2px solid var(--vermillion)"
+                                : "var(--border-ink)",
+                            background: showRightHighlight
+                              ? "var(--leaf)"
+                              : isChosen
+                                ? "var(--sun)"
+                                : "var(--cream)",
+                            color: showRightHighlight ? "var(--white)" : "var(--ink)",
+                            fontSize: "0.82rem",
                             fontWeight: 700,
                             cursor: "pointer",
                             textAlign: "left",
                             touchAction: "manipulation",
                           }}
                         >
-                          <span style={{ color: "#fbbf24", marginRight: "0.3rem" }}>
+                          <span style={{ color: showRightHighlight ? "var(--white)" : "var(--vermillion-deep)", marginRight: "4px" }}>
                             {idx + 1}.
                           </span>
                           {showLine(ch, lang)}
@@ -773,15 +724,15 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                         })
                       }
                       style={{
-                        background: "rgba(15, 23, 42, 0.85)",
-                        border: "1px solid #334155",
-                        borderRadius: "999px",
-                        color: "#e2e8f0",
-                        fontSize: "0.82rem",
+                        background: "var(--paper)",
+                        border: "var(--border-ink)",
+                        borderRadius: "var(--radius-pill)",
+                        color: "var(--ink)",
+                        fontSize: "0.85rem",
                         fontWeight: 600,
-                        padding: "0.35rem 0.75rem",
+                        padding: "6px 12px",
                         cursor: "pointer",
-                        minHeight: "36px",
+                        minHeight: "40px",
                         touchAction: "manipulation",
                       }}
                     >
@@ -797,7 +748,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
         {/* Right / Bottom: Conversation, Cross-Questions, Controls & Mic */}
         <aside className="bks-control-pane">
           {/* Conversation & Caption Block */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             <LiveTranscript
               interim={ctx.interimTranscript}
               last={ctx.lastTranscript}
@@ -813,27 +764,27 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   style={{
                     maxHeight: "148px",
                     overflowY: "auto",
-                    background: "rgba(15, 23, 42, 0.72)",
-                    border: "1px solid rgba(99, 102, 241, 0.35)",
-                    borderRadius: "0.75rem",
-                    padding: "0.5rem 0.65rem",
+                    background: "var(--cream)",
+                    border: "var(--border-ink)",
+                    borderRadius: "var(--radius-control)",
+                    padding: "8px 12px",
                     display: "flex",
                     flexDirection: "column",
-                    gap: "0.35rem",
+                    gap: "6px",
                   }}
                 >
                   <div
                     style={{
-                      fontSize: "0.72rem",
+                      fontSize: "0.75rem",
                       fontWeight: 800,
                       letterSpacing: "0.04em",
                       textTransform: "uppercase",
-                      color: "#a5b4fc",
+                      color: "var(--vermillion-deep)",
                     }}
                   >
                     ✨ {lang === "en" ? "Key Facts (Tap any to ask deeper)" : "ज़्यादा जानें (किसी भी point पर दबाकर सवाल पूछो)"}
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                     {activeStep.facts.slice(0, 5).map((fact, idx) => {
                       const fText = showLine(fact, lang);
                       return (
@@ -848,17 +799,17 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                           }
                           style={{
                             textAlign: "left",
-                            background: "rgba(30, 41, 59, 0.72)",
-                            border: "1px solid rgba(148, 163, 184, 0.2)",
-                            borderRadius: "0.55rem",
-                            padding: "0.32rem 0.55rem",
-                            color: "#e2e8f0",
-                            fontSize: "0.78rem",
+                            background: "var(--paper)",
+                            border: "1px solid var(--ink-soft)",
+                            borderRadius: "var(--radius-control)",
+                            padding: "6px 8px",
+                            color: "var(--ink)",
+                            fontSize: "0.8rem",
                             lineHeight: 1.35,
                             cursor: "pointer",
                           }}
                         >
-                          <strong style={{ color: "#fbbf24" }}>{idx + 1}. </strong>
+                          <strong style={{ color: "var(--vermillion-deep)" }}>{idx + 1}. </strong>
                           {fText}
                         </button>
                       );
@@ -866,7 +817,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   </div>
 
                   {activeStep.suggestedQuestions && activeStep.suggestedQuestions.length > 0 && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.15rem" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
                       {activeStep.suggestedQuestions.slice(0, 3).map((sq, i) => {
                         const qText = showLine(sq, lang);
                         return (
@@ -875,12 +826,12 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                             type="button"
                             onClick={() => dispatch({ type: "ASK_SUBMIT", question: qText })}
                             style={{
-                              background: "rgba(79, 70, 229, 0.28)",
-                              border: "1px solid rgba(129, 140, 248, 0.55)",
-                              borderRadius: "999px",
-                              padding: "0.22rem 0.6rem",
-                              color: "#c7d2fe",
-                              fontSize: "0.74rem",
+                              background: "var(--sage)",
+                              border: "var(--border-ink)",
+                              borderRadius: "var(--radius-pill)",
+                              padding: "4px 12px",
+                              color: "var(--ink)",
+                              fontSize: "0.75rem",
                               fontWeight: 700,
                               cursor: "pointer",
                             }}
@@ -900,21 +851,21 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 style={{
                   maxHeight: "110px",
                   overflowY: "auto",
-                  background: "rgba(15, 23, 42, 0.65)",
-                  border: "1px solid #334155",
-                  borderRadius: "0.75rem",
-                  padding: "0.5rem 0.7rem",
+                  background: "var(--cream)",
+                  border: "var(--border-ink)",
+                  borderRadius: "var(--radius-control)",
+                  padding: "8px 12px",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "0.3rem",
-                  fontSize: "0.8rem",
+                  gap: "4px",
+                  fontSize: "0.82rem",
                 }}
               >
                 {ctx.qaHistory.slice(-4).map((m, i) => (
                   <div
                     key={i}
                     style={{
-                      color: m.role === "user" ? "#93c5fd" : "#fef3c7",
+                      color: m.role === "user" ? "var(--vermillion-deep)" : "var(--ink)",
                     }}
                   >
                     <strong>{m.role === "user" ? "You: " : "Tutor: "}</strong>
@@ -931,7 +882,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               onSubmit={handleCrossQuestionSubmit}
               style={{
                 display: "flex",
-                gap: "0.45rem",
+                gap: "8px",
                 width: "100%",
               }}
             >
@@ -943,26 +894,26 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 aria-label={ui.askPlaceholder}
                 style={{
                   flex: 1,
-                  minHeight: "46px",
-                  padding: "0.45rem 0.75rem",
-                  borderRadius: "0.75rem",
-                  border: "1px solid #4f46e5",
-                  background: "rgba(15, 23, 42, 0.9)",
-                  color: "var(--color-text)",
+                  minHeight: "48px",
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-control)",
+                  border: "var(--border-ink)",
+                  background: "var(--paper)",
+                  color: "var(--ink)",
                   fontSize: "0.9rem",
                 }}
               />
               <button
                 type="submit"
                 style={{
-                  minHeight: "46px",
-                  padding: "0.45rem 0.85rem",
-                  borderRadius: "0.75rem",
-                  border: "none",
-                  background: "#4f46e5",
-                  color: "#fff",
+                  minHeight: "48px",
+                  padding: "8px 16px",
+                  borderRadius: "var(--radius-control)",
+                  border: "2px solid var(--vermillion)",
+                  background: "var(--vermillion)",
+                  color: "var(--white)",
                   fontWeight: 700,
-                  fontSize: "0.88rem",
+                  fontSize: "0.9rem",
                   cursor: "pointer",
                   touchAction: "manipulation",
                 }}
@@ -978,7 +929,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-              gap: "0.55rem",
+              gap: "8px",
             }}
           >
             {isAskingPhase && (
@@ -987,11 +938,11 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 onClick={() => dispatch({ type: "CLOSE_ASK" })}
                 style={{
                   width: "100%",
-                  minHeight: "50px",
-                  borderRadius: "0.75rem",
-                  border: "1px solid #10b981",
-                  background: "#064e3b",
-                  color: "#fff",
+                  minHeight: "48px",
+                  borderRadius: "var(--radius-control)",
+                  border: "2px solid var(--leaf)",
+                  background: "var(--leaf)",
+                  color: "var(--white)",
                   fontWeight: 700,
                   fontSize: "0.95rem",
                   cursor: "pointer",
@@ -1012,7 +963,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
             )}
 
             {phase === "LISTEN_CHOICE" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", width: "100%" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
                 <ChoiceButtons
                   prominent={ctx.choiceButtonsProminent}
                   options={[
@@ -1031,11 +982,11 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   type="button"
                   onClick={() => dispatch({ type: "COMMAND", command: "repeat" })}
                   style={{
-                    minHeight: "44px",
-                    borderRadius: "0.75rem",
-                    border: "1px solid #334155",
-                    background: "rgba(30, 41, 59, 0.85)",
-                    color: "#e2e8f0",
+                    minHeight: "48px",
+                    borderRadius: "var(--radius-control)",
+                    border: "var(--border-ink)",
+                    background: "var(--paper)",
+                    color: "var(--ink)",
                     fontWeight: 700,
                     fontSize: "0.9rem",
                     cursor: "pointer",
@@ -1094,16 +1045,16 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   aria-label="Toggle keyboard input"
                   style={{
                     position: "absolute",
-                    right: "0.25rem",
-                    bottom: "1.6rem",
+                    right: "4px",
+                    bottom: "24px",
                     width: "48px",
                     height: "48px",
-                    borderRadius: "50%",
-                    border: "1px solid #334155",
-                    background: showKeyboard
-                      ? "var(--color-primary)"
-                      : "var(--color-surface)",
-                    color: showKeyboard ? "#0f172a" : "#94a3b8",
+                    borderRadius: "var(--radius-pill)",
+                    border: showKeyboard
+                      ? "2px solid var(--vermillion)"
+                      : "var(--border-ink)",
+                    background: showKeyboard ? "var(--vermillion)" : "var(--paper)",
+                    color: showKeyboard ? "var(--white)" : "var(--ink)",
                     fontSize: "1.2rem",
                     cursor: "pointer",
                     display: "flex",

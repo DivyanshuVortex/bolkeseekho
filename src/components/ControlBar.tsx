@@ -26,11 +26,11 @@ export function ControlBar({
     minHeight: "56px",
     minWidth: "74px",
     flex: 1,
-    padding: "0.45rem 0.5rem",
-    borderRadius: "0.75rem",
-    border: "1px solid #475569",
-    background: "var(--color-surface)",
-    color: "var(--color-text)",
+    padding: "8px",
+    borderRadius: "var(--radius-control)",
+    border: "var(--border-ink)",
+    background: "var(--paper)",
+    color: "var(--ink)",
     fontSize: "0.9rem",
     fontWeight: 700,
     cursor: "pointer",
@@ -38,14 +38,14 @@ export function ControlBar({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    gap: "0.3rem",
+    gap: "4px",
   };
 
   return (
     <div
       style={{
         display: "flex",
-        gap: "0.45rem",
+        gap: "8px",
         width: "100%",
         flexWrap: "wrap",
       }}
@@ -56,8 +56,9 @@ export function ControlBar({
           onClick={onResume}
           style={{
             ...btnBase,
-            background: "#065f46",
-            borderColor: "#10b981",
+            background: "var(--leaf)",
+            borderColor: "var(--leaf)",
+            color: "var(--white)",
           }}
         >
           <span aria-hidden>▶</span>
@@ -98,8 +99,9 @@ export function ControlBar({
           onClick={onAskDoubt}
           style={{
             ...btnBase,
-            background: "#312e81",
-            borderColor: "#6366f1",
+            background: "var(--plum)",
+            borderColor: "var(--plum)",
+            color: "var(--white)",
             flex: 1.2,
           }}
         >

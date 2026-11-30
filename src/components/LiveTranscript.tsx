@@ -20,18 +20,18 @@ export function LiveTranscript({ interim, last }: LiveTranscriptProps) {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "0 1rem",
+        padding: "0 16px",
       }}
     >
       {text ? (
         <div
           style={{
-            background: isLive ? "rgba(16, 185, 129, 0.16)" : "var(--color-surface)",
-            border: `1px solid ${isLive ? "#10b981" : "#334155"}`,
-            borderRadius: "999px",
-            padding: "0.25rem 0.9rem",
+            background: isLive ? "var(--sage)" : "var(--paper)",
+            border: isLive ? "2px solid var(--leaf)" : "var(--border-ink)",
+            borderRadius: "var(--radius-pill)",
+            padding: "4px 16px",
             fontSize: "0.95rem",
-            color: isLive ? "#a7f3d0" : "#cbd5e1",
+            color: isLive ? "var(--ink)" : "var(--ink-soft)",
             maxWidth: "100%",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -44,4 +44,3 @@ export function LiveTranscript({ interim, last }: LiveTranscriptProps) {
     </div>
   );
 }
-

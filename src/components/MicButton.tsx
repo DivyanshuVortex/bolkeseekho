@@ -34,14 +34,14 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
 
   const bg =
     state === "listening"
-      ? "var(--color-mic-listening)"
+      ? "var(--leaf)"
       : state === "speaking"
-      ? "var(--color-mic-speaking)"
+      ? "var(--plum)"
       : state === "thinking"
-      ? "var(--color-mic-thinking)"
+      ? "var(--sun)"
       : state === "blocked"
-      ? "var(--color-mic-blocked)"
-      : "var(--color-primary)";
+      ? "var(--paper)"
+      : "var(--vermillion)";
 
   const icon =
     state === "listening"
@@ -60,7 +60,7 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: "0.4rem",
+        gap: "8px",
       }}
     >
       <div style={{ position: "relative", width: "96px", height: "96px" }}>
@@ -71,8 +71,8 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
             style={{
               position: "absolute",
               inset: 0,
-              borderRadius: "50%",
-              border: "3px solid var(--color-mic-listening)",
+              borderRadius: "var(--radius-pill)",
+              border: "3px solid var(--leaf)",
               animation: "pulse-ring 1.4s cubic-bezier(0.24, 0, 0.38, 1) infinite",
             }}
           />
@@ -85,8 +85,8 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
             style={{
               position: "absolute",
               inset: 0,
-              borderRadius: "50%",
-              border: "3px solid var(--color-mic-speaking)",
+              borderRadius: "var(--radius-pill)",
+              border: "3px solid var(--plum)",
               animation: "ripple 1.6s ease-out infinite",
             }}
           />
@@ -100,10 +100,18 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
             position: "relative",
             width: "96px",
             height: "96px",
-            borderRadius: "50%",
-            border: "3px solid rgba(255,255,255,0.22)",
+            borderRadius: "var(--radius-pill)",
+            border:
+              state === "blocked"
+                ? "var(--border-ink)"
+                : state === "idle"
+                ? "4px solid var(--paper)"
+                : "3px solid var(--paper)",
             background: bg,
-            color: state === "idle" || state === "thinking" ? "#0f172a" : "#ffffff",
+            color:
+              state === "thinking" || state === "blocked"
+                ? "var(--ink)"
+                : "var(--white)",
             fontSize: state === "thinking" ? "1.6rem" : "2.3rem",
             fontWeight: 800,
             cursor: "pointer",
@@ -111,7 +119,6 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
             alignItems: "center",
             justifyContent: "center",
             touchAction: "manipulation",
-            boxShadow: "0 4px 20px rgba(0,0,0,0.35)",
           }}
         >
           {state === "thinking" ? (
@@ -130,7 +137,7 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
         style={{
           fontSize: "0.95rem",
           fontWeight: 600,
-          color: "var(--color-text-muted)",
+          color: "var(--ink-soft)",
           minHeight: "1.3rem",
         }}
       >
@@ -139,4 +146,3 @@ export function MicButton({ state, lang, onTap }: MicButtonProps) {
     </div>
   );
 }
-

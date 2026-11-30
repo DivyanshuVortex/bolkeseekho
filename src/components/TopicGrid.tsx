@@ -19,10 +19,10 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
     <div
       style={{
         width: "100%",
-        padding: "0 0.75rem",
+        padding: "0 12px",
         display: "flex",
         flexDirection: "column",
-        gap: "0.5rem",
+        gap: "8px",
       }}
     >
       {showAiNote && (
@@ -30,7 +30,7 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
           style={{
             margin: 0,
             fontSize: "0.85rem",
-            color: "#fbbf24",
+            color: "var(--sun)",
             textAlign: "center",
           }}
         >
@@ -42,26 +42,26 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(2, 1fr)",
-          gap: "0.6rem",
+          gap: "12px",
           width: "100%",
         }}
       >
-        {TOPICS.map((topic) => (
+        {TOPICS.map((topic, idx) => (
           <button
             key={topic.id}
             type="button"
             onClick={() => onSelectTopic(topic.id)}
             style={{
               minHeight: "64px",
-              padding: "0.55rem 0.6rem",
-              borderRadius: "0.85rem",
-              border: "2px solid #334155",
-              background: "var(--color-surface)",
-              color: "var(--color-text)",
+              padding: "12px",
+              borderRadius: "var(--radius-card)",
+              border: "var(--border-ink)",
+              background: idx % 2 === 0 ? "var(--sky)" : "var(--blush)",
+              color: "var(--ink)",
               cursor: "pointer",
               display: "flex",
               alignItems: "center",
-              gap: "0.5rem",
+              gap: "8px",
               textAlign: "left",
               touchAction: "manipulation",
             }}
@@ -84,4 +84,3 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
     </div>
   );
 }
-

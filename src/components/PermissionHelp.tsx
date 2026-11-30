@@ -25,30 +25,31 @@ export function PermissionHelp({
     <div
       style={{
         width: "100%",
-        padding: "0 0.9rem",
+        padding: "0 12px",
         display: "flex",
         flexDirection: "column",
-        gap: "0.75rem",
+        gap: "12px",
       }}
     >
       <div
         style={{
-          background: "var(--color-surface)",
-          border: "1px solid #ef4444",
-          borderRadius: "0.85rem",
-          padding: "0.75rem 0.9rem",
+          background: "var(--paper)",
+          color: "var(--ink)",
+          border: "2px solid var(--vermillion)",
+          borderRadius: "var(--radius-card)",
+          padding: "12px 16px",
           fontSize: "0.92rem",
           lineHeight: 1.5,
         }}
       >
         {!isSecure && (
-          <p style={{ margin: "0 0 0.5rem", color: "#fbbf24", fontWeight: 700 }}>
+          <p style={{ margin: "0 0 8px", color: "var(--vermillion-deep)", fontWeight: 700 }}>
             ⚠️ {ui.insecureContextHelp}
           </p>
         )}
         <ol style={{ margin: 0, paddingLeft: "1.1rem" }}>
           {ui.micSteps.map((step, i) => (
-            <li key={i} style={{ marginBottom: "0.25rem" }}>
+            <li key={i} style={{ marginBottom: "4px" }}>
               {step.replace(/^\d+\.\s*/, "")}
             </li>
           ))}
@@ -60,10 +61,10 @@ export function PermissionHelp({
         onClick={onRetry}
         style={{
           minHeight: "56px",
-          borderRadius: "0.85rem",
-          border: "none",
-          background: "var(--color-primary)",
-          color: "#0f172a",
+          borderRadius: "var(--radius-control)",
+          border: "2px solid var(--vermillion)",
+          background: "var(--vermillion)",
+          color: "var(--white)",
           fontSize: "1.05rem",
           fontWeight: 700,
           cursor: "pointer",
@@ -77,4 +78,3 @@ export function PermissionHelp({
     </div>
   );
 }
-

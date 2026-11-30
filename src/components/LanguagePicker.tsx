@@ -24,15 +24,17 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
       className="bks-shell"
       style={{
         justifyContent: "center",
-        gap: "1.5rem",
-        padding: "1.5rem",
+        alignItems: "center",
+        gap: "24px",
+        padding: "24px",
       }}
     >
       <h1
         style={{
-          fontSize: "clamp(1.7rem, 6vw, 2.3rem)",
+          fontFamily: "var(--font-display)",
+          fontSize: "clamp(1.8rem, 6vw, 2.5rem)",
           fontWeight: 800,
-          color: "var(--color-caption)",
+          color: "var(--ink)",
           margin: 0,
           textAlign: "center",
         }}
@@ -42,7 +44,7 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
 
       <p
         style={{
-          color: "var(--color-text-muted)",
+          color: "var(--ink-soft)",
           textAlign: "center",
           fontSize: "1.05rem",
           margin: 0,
@@ -55,7 +57,7 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: "0.9rem",
+          gap: "12px",
           width: "100%",
           maxWidth: "290px",
         }}
@@ -66,13 +68,16 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
             type="button"
             onClick={() => onSelect(lang)}
             style={{
-              padding: "1rem 1.5rem",
+              padding: "16px 24px",
               fontSize: "1.4rem",
               fontWeight: 700,
-              borderRadius: "var(--radius)",
-              border: "2px solid var(--color-primary)",
-              background: "var(--color-surface)",
-              color: "var(--color-text)",
+              borderRadius: "var(--radius-card)",
+              border:
+                lang === currentLang
+                  ? "3px solid var(--vermillion)"
+                  : "var(--border-ink)",
+              background: "var(--paper)",
+              color: "var(--ink)",
               cursor: "pointer",
               minHeight: "64px",
               touchAction: "manipulation",
@@ -85,4 +90,3 @@ export function LanguagePicker({ currentLang, onSelect }: LanguagePickerProps) {
     </main>
   );
 }
-
