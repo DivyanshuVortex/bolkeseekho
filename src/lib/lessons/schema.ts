@@ -261,6 +261,8 @@ export const LessonStepSchema = z.object({
   id: z.string().min(1),
   visual: VisualSpecSchema,
   say: LineSchema,
+  facts: z.array(LineSchema).max(6).optional(),
+  suggestedQuestions: z.array(LineSchema).max(4).optional(),
 });
 
 export const ReteachSchema = z.object({
@@ -542,6 +544,10 @@ export function validateLessonContent(
 
   lesson.steps.forEach((step, idx) => {
     checkAllThree(step.say, `steps[${idx}].say`);
+    step.facts?.forEach((f, fIdx) => checkAllThree(f, `steps[${idx}].facts[${fIdx}]`));
+    step.suggestedQuestions?.forEach((q, qIdx) =>
+      checkAllThree(q, `steps[${idx}].suggestedQuestions[${qIdx}]`)
+    );
     for (const t of collectLineTexts(step.say)) {
       const sentences = countSentences(t);
       const wordCount = t.trim().split(/\s+/).length;

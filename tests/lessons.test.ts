@@ -26,9 +26,12 @@ describe("Showcase library lessons validation (2 showcases)", () => {
       expect(parsed.success).toBe(true);
     });
 
-    it(`showcase "${lesson.id}" passes editorial & structural checks`, () => {
+    it(`showcase "${lesson.id}" passes editorial & structural checks and includes 4+ facts per step`, () => {
       const errors = validateLessonContent(lesson);
       expect(errors).toEqual([]);
+      for (const step of lesson.steps) {
+        expect(step.facts?.length ?? 0).toBeGreaterThanOrEqual(4);
+      }
     });
   }
 

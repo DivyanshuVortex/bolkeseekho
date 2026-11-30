@@ -62,6 +62,16 @@ export const solarSystemLesson: Lesson = {
         roman: "Hamare solar system ke center mein Suraj hai, jo poore system ka 99.8% mass rakhta hai aur gravity se sabhi planets ko baandhta hai. Iske andar Hydrogen se Helium banne par zabardast garmi aur light milti hai.",
         en: "At the center of our solar system sits the Sun, holding 99.8% of all mass and anchoring every planet with gravity. Inside its 15-million-degree core, hydrogen fuses into helium to power light and heat.",
       },
+      facts: [
+        { hi: "सूरज एक G-type पीला तारा है जो करीब 4.6 अरब साल पुराना है।", roman: "Suraj ek G-type yellow dwarf star hai jo lagbhag 4.6 billion saal purana hai.", en: "The Sun is a yellow dwarf star roughly 4.6 billion years old." },
+        { hi: "सूरज इतना विशाल है कि इसमें 13 लाख (1.3 million) पृथ्वियाँ समा सकती हैं।", roman: "Suraj itna bada hai ki ismein 13 lakh (1.3 million) Earths sama sakti hain.", en: "Over 1.3 million Earths could fit inside the Sun's volume." },
+        { hi: "इसके कोर का तापमान ~1.5 करोड़ °C और सतह का तापमान ~5,500°C है।", roman: "Core ka temperature ~15 million °C aur surface ka ~5,500°C hota hai.", en: "The Sun's core hits 15 million °C while its surface glows at 5,500 °C." },
+        { hi: "सूरज की रोशनी को 15 करोड़ km दूर धरती तक आने में 8 मिनट 20 सेकंड लगते हैं।", roman: "Sunlight ko Earth tak aane mein lagbhag 8 minutes 20 seconds lagte hain.", en: "Sunlight travels 150 million km to reach Earth in 8 minutes 20 seconds." },
+      ],
+      suggestedQuestions: [
+        { hi: "सूरज में आग बिना ऑक्सीजन के कैसे जलती है?", roman: "Suraj mein bina oxygen ke light kaise banti hai?", en: "How does the Sun shine without oxygen?" },
+        { hi: "सूरज कितना बड़ा तारा है?", roman: "Suraj Earth se kitna bada hai?", en: "How big is the Sun compared to Earth?" },
+      ],
     },
     {
       id: "solar-step-2",
@@ -95,6 +105,16 @@ export const solarSystemLesson: Lesson = {
         roman: "Pehle chaar grah — Mercury, Venus, Earth aur Mars — chhote aur rocky hain. Mercury sabse paas hai, par Venus sabse garam hai kyunki uske ghane baadal heat rok lete hain.",
         en: "The first four planets — Mercury, Venus, Earth, and Mars — are small, rocky worlds. Even though Mercury is closest to the Sun, Venus is hottest because its thick clouds trap heat like a blanket.",
       },
+      facts: [
+        { hi: "Mercury पर हवा न होने के कारण दिन में +430°C गर्मी और रात में -180°C ठंड होती है।", roman: "Mercury par hawa na hone se din mein +430°C aur raat mein -180°C ho jaata hai.", en: "Mercury has no atmosphere, swinging from +430 °C by day to -180 °C at night." },
+        { hi: "Venus सबसे गर्म ग्रह (~465°C) है और यह उल्टी दिशा में घूमता है।", roman: "Venus sabse garam planet (~465°C) hai aur ulta (backwards) ghoomta hai.", en: "Venus is the hottest planet (465 °C) and rotates backwards compared to Earth." },
+        { hi: "Mars की मिट्टी में iron oxide (जंग) होने से वह लाल दिखता है।", roman: "Mars ki mitti mein iron oxide hone ke karan woh Red Planet dikhta hai.", en: "Mars looks red because its surface dust is rich in rusty iron oxide." },
+        { hi: "सौरमंडल का सबसे ऊँचा ज्वालामुखी Olympus Mons मंगल ग्रह पर है (Everest से 3 गुना ऊँचा!)।", roman: "Sabse ooncha pahaad Olympus Mons Mars par hai — Everest se 3 guna ooncha!", en: "Mars hosts Olympus Mons, the solar system's tallest volcano (3x taller than Everest)." },
+      ],
+      suggestedQuestions: [
+        { hi: "Mercury से ज़्यादा गर्म Venus क्यों है?", roman: "Venus sabse garam kyon hai?", en: "Why is Venus hotter than Mercury?" },
+        { hi: "Mars लाल क्यों दिखता है?", roman: "Mars red kyon dikhta hai?", en: "Why is Mars called the Red Planet?" },
+      ],
     },
     {
       id: "solar-step-3",
@@ -127,6 +147,16 @@ export const solarSystemLesson: Lesson = {
         roman: "Mars ke baad Asteroid Belt hai, aur uske paar chaar vishaal planets hain — Jupiter aur Saturn gas giants hain, jabki Uranus aur Neptune ice giants hain. Jupiter sabse bada hai aur Saturn ke rings ice aur rock se bane hain.",
         en: "Beyond Mars lies the rocky Asteroid Belt, followed by four outer giants: Jupiter and Saturn made mostly of gas, and Uranus and Neptune made of freezing ices. Jupiter is the largest, while Saturn shines with wide icy rings.",
       },
+      facts: [
+        { hi: "Jupiter का 'Great Red Spot' एक विशाल तूफ़ान है जो सदियों से चल रहा है।", roman: "Jupiter ka 'Great Red Spot' ek massive storm hai jo Earth se bhi bada hai.", en: "Jupiter's Great Red Spot is a raging hurricane larger than planet Earth." },
+        { hi: "Saturn इतना हल्का (low density) है कि एक बड़े पानी के टब में तैर सकता है!", roman: "Saturn ki density paani se bhi kam hai — agar itna bada tub ho toh float kar sake!", en: "Saturn is less dense than water, with bright rings made of billions of ice chunks." },
+        { hi: "Uranus लगभग 98° झुका हुआ है, यानी वह अपनी करवट लेटकर लुढ़कता है।", roman: "Uranus lagbhag 98° tilted hai — woh ek rolling ball ki tarah ghoomta hai.", en: "Uranus is tilted 98 degrees on its side, rolling around the Sun like a barrel." },
+        { hi: "Neptune पर हवाएँ 2,000 km/hour की रफ़्तार से चलती हैं।", roman: "Neptune sabse door hai aur wahan 2,000 km/h ki supersonic winds chalti hain.", en: "Neptune is the farthest planet (-200 °C) with supersonic winds above 2,000 km/h." },
+      ],
+      suggestedQuestions: [
+        { hi: "Saturn के rings किस चीज़ के बने हैं?", roman: "Saturn ke rings kaise bante hain?", en: "What are Saturn's rings made of?" },
+        { hi: "सबसे दूर और ठंडा ग्रह कौन-सा है?", roman: "Sabse door aur thanda planet kaunsa hai?", en: "Which planet is coldest and farthest?" },
+      ],
     },
     {
       id: "solar-step-4",
@@ -159,6 +189,16 @@ export const solarSystemLesson: Lesson = {
         roman: "Size compare karein toh Mercury sabse chhota aur Earth se 11 guna chauda Jupiter sabse bada planet hai. Lekin Suraj in sabse bhi huge hai — Earth se lagbhag 109 guna chauda!",
         en: "Comparing sizes shows Mercury is the smallest planet while Jupiter is the giant, spanning 11 Earths wide. Yet even Jupiter is dwarfed by the Sun, which is 109 times wider than Earth.",
       },
+      facts: [
+        { hi: "छोटे से बड़े क्रम में: Mercury < Mars < Venus < Earth < Neptune < Uranus < Saturn < Jupiter।", roman: "Size order: Mercury < Mars < Venus < Earth < Neptune < Uranus < Saturn < Jupiter.", en: "Size order (smallest to biggest): Mercury, Mars, Venus, Earth, Neptune, Uranus, Saturn, Jupiter." },
+        { hi: "Jupiter में 1,300 से ज़्यादा पृथ्वियाँ समा सकती हैं।", roman: "Jupiter ke andar 1,300 se zyada Earths sama sakti hain.", en: "Over 1,300 Earths could fit inside Jupiter." },
+        { hi: "Earth और Venus आकार में लगभग बराबर हैं, इसलिए Venus को Earth की 'Twin Sister' कहते हैं।", roman: "Earth aur Venus lagbhag same size ke hain, isliye Venus ko Earth ka twin kehte hain.", en: "Earth and Venus are nearly the same diameter, earning Venus the nickname 'Earth's twin'." },
+        { hi: "Pluto को 2006 में छोटा होने के कारण Dwarf Planet की श्रेणी में रखा गया।", roman: "Pluto bahut chhota hai, isliye 2006 se ise Dwarf Planet mana jaata hai.", en: "Pluto was reclassified as a Dwarf Planet in 2006 — it is even smaller than Earth's Moon." },
+      ],
+      suggestedQuestions: [
+        { hi: "सबसे बड़ा ग्रह कौन-सा है?", roman: "Sabse bada planet kaunsa hai?", en: "Which planet is the biggest?" },
+        { hi: "सबसे छोटा ग्रह कौन-सा है?", roman: "Sabse chhota planet kaunsa hai?", en: "Which planet is the smallest?" },
+      ],
     },
     {
       id: "solar-step-5",
@@ -187,6 +227,16 @@ export const solarSystemLesson: Lesson = {
         roman: "Hamari Earth teesre number par 'Goldilocks Zone' mein hai — na zyada garam, na zyada thandi — isliye yahan liquid water, oxygen aur life hai. Earth ka natural satellite Moon oceans mein tides laata hai.",
         en: "Earth sits in the third spot inside the Sun's 'Goldilocks Zone' — neither too hot nor too frozen — allowing liquid oceans and oxygen-rich air to support life. Its single Moon pulls on Earth's oceans to create daily tides.",
       },
+      facts: [
+        { hi: "पृथ्वी की सतह का 71% भाग पानी से ढका है, इसलिए यह अंतरिक्ष से नीली (Blue Planet) दिखती है।", roman: "Earth ki 71% surface paani se dhaki hai, isliye ise Blue Planet kehte hain.", en: "Water covers 71% of Earth's surface, earning it the name 'The Blue Planet'." },
+        { hi: "हमारी हवा में 78% नाइट्रोजन और 21% ऑक्सीजन है, जो साँस लेने के लिए ज़रूरी है।", roman: "Atmosphere mein 78% Nitrogen aur 21% Oxygen hai jo jeevan ko support karti hai.", en: "Earth's atmosphere has 78% Nitrogen and 21% Oxygen, plus an ozone shield against UV rays." },
+        { hi: "चाँद की रोशनी असल में सूरज की रोशनी का परावर्तन (reflection) है — उसका अपना प्रकाश नहीं है।", roman: "Moon ki apni light nahi hoti — woh Suraj ki light reflect karke chamakta hai.", en: "The Moon has no light of its own; moonlight is actually reflected sunlight." },
+        { hi: "पृथ्वी का चुंबकीय क्षेत्र (magnetic field) हमें खतरनाक सौर हवाओं से बचाता है।", roman: "Earth ka magnetic field hume harmful solar winds se safe rakhta hai.", en: "Earth's magnetic field acts like an invisible shield blocking harmful solar storms." },
+      ],
+      suggestedQuestions: [
+        { hi: "चाँद कैसे चमकता है?", roman: "Chaand kyon aur kaise chamakta hai?", en: "Why does the Moon shine at night?" },
+        { hi: "पृथ्वी पर ही जीवन क्यों संभव है?", roman: "Sirf Earth par hi life kyon hai?", en: "Why is life possible on Earth?" },
+      ],
     },
     {
       id: "solar-step-6",
@@ -206,6 +256,16 @@ export const solarSystemLesson: Lesson = {
         roman: "Earth ka apni axis par 24 hours mein ghoomna din aur raat banata hai, jabki 23.5° tilt ke saath Suraj ke charon taraf 365 din ki orbit se seasons badalte hain!",
         en: "Earth spins once every 24 hours to create day and night, and takes 365 days on a 23.5-degree tilted orbit around the Sun to give us changing seasons. Planets farther from the Sun take many Earth years to finish one orbit.",
       },
+      facts: [
+        { hi: "Rotation (अपनी धुरी पर घूमना): 24 घंटे = 1 दिन और रात।", roman: "Rotation (axis spin): 24 hours mein poora hota hai = Day & Night.", en: "Rotation on its axis takes 24 hours, giving us Day and Night." },
+        { hi: "Revolution (सूरज की परिक्रमा): 365 दिन और 6 घंटे = 1 साल (हर 4 साल में Leap Year!)।", roman: "Revolution (Sun orbit): 365 days 6 hours = 1 Year (4 saal mein Leap Year!).", en: "Revolution around the Sun takes 365.25 days, adding a Leap Day every 4 years." },
+        { hi: "23.5° के झुकाव के बिना पृथ्वी पर कभी सर्दी-गर्मी के मौसम नहीं बदलते!", roman: "23.5° tilt ki wajah se hi garmi, sardi aur barish ke seasons aate hain!", en: "Seasons happen because Earth's 23.5-degree tilt aims hemispheres toward/away from the Sun." },
+        { hi: "Mercury का 1 साल सिर्फ़ 88 दिनों का है, जबकि Neptune का 1 साल 165 धरती-साल का होता है।", roman: "Mercury ka 1 saal sirf 88 din ka hota hai, par Neptune ka 1 saal 165 Earth years ka!", en: "A year on Mercury is just 88 Earth days, while one year on Neptune takes 165 Earth years!" },
+      ],
+      suggestedQuestions: [
+        { hi: "मौसम (Seasons) कैसे बदलते हैं?", roman: "Seasons kyon aur kaise badalte hain?", en: "Why do seasons change on Earth?" },
+        { hi: "Neptune का 1 साल इतना लंबा क्यों है?", roman: "Neptune ka saal itna lamba kyon hai?", en: "Why is a year on Neptune so long?" },
+      ],
     },
   ],
   question: {

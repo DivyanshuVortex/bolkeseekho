@@ -177,6 +177,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   const canCrossQuestion = Boolean(activeVisual || ctx.lesson);
 
   const totalSteps = ctx.lesson?.steps.length ?? 0;
+  const activeStep = ctx.lesson?.steps[ctx.stepIndex];
   const showStepProgress =
     totalSteps > 0 &&
     (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED");
@@ -556,6 +557,96 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               last={ctx.lastTranscript}
             />
             <Caption text={ctx.caption} />
+
+            {/* 4-5 Interactive Key Facts & Tap-to-Cross-Question Chips */}
+            {canCrossQuestion &&
+              activeStep?.facts &&
+              activeStep.facts.length > 0 &&
+              !isAskingPhase && (
+                <div
+                  style={{
+                    maxHeight: "148px",
+                    overflowY: "auto",
+                    background: "rgba(15, 23, 42, 0.72)",
+                    border: "1px solid rgba(99, 102, 241, 0.35)",
+                    borderRadius: "0.75rem",
+                    padding: "0.5rem 0.65rem",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.35rem",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: "0.72rem",
+                      fontWeight: 800,
+                      letterSpacing: "0.04em",
+                      textTransform: "uppercase",
+                      color: "#a5b4fc",
+                    }}
+                  >
+                    ✨ {lang === "en" ? "Key Facts (Tap any to ask deeper)" : "ज़्यादा जानें (किसी भी point पर दबाकर सवाल पूछो)"}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                    {activeStep.facts.slice(0, 5).map((fact, idx) => {
+                      const fText = showLine(fact, lang);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            dispatch({
+                              type: "ASK_SUBMIT",
+                              question: lang === "en" ? `Explain in detail: ${fText}` : `Iske baare mein detail mein batao: ${fText}`,
+                            })
+                          }
+                          style={{
+                            textAlign: "left",
+                            background: "rgba(30, 41, 59, 0.72)",
+                            border: "1px solid rgba(148, 163, 184, 0.2)",
+                            borderRadius: "0.55rem",
+                            padding: "0.32rem 0.55rem",
+                            color: "#e2e8f0",
+                            fontSize: "0.78rem",
+                            lineHeight: 1.35,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <strong style={{ color: "#fbbf24" }}>{idx + 1}. </strong>
+                          {fText}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeStep.suggestedQuestions && activeStep.suggestedQuestions.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.15rem" }}>
+                      {activeStep.suggestedQuestions.slice(0, 3).map((sq, i) => {
+                        const qText = showLine(sq, lang);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => dispatch({ type: "ASK_SUBMIT", question: qText })}
+                            style={{
+                              background: "rgba(79, 70, 229, 0.28)",
+                              border: "1px solid rgba(129, 140, 248, 0.55)",
+                              borderRadius: "999px",
+                              padding: "0.22rem 0.6rem",
+                              color: "#c7d2fe",
+                              fontSize: "0.74rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            💬 {qText}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
             {/* Cross-Question Q&A History Strip */}
             {ctx.qaHistory.length > 0 && (

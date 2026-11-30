@@ -70,6 +70,12 @@ function normalizeRawLesson(raw: unknown): unknown {
       ...s,
       id: typeof s.id === "string" && s.id ? s.id : `step-${idx + 1}`,
       visual: coerceVisual(s.visual),
+      facts: Array.isArray(s.facts)
+        ? s.facts.filter((f) => f && typeof f === "object").slice(0, 6)
+        : undefined,
+      suggestedQuestions: Array.isArray(s.suggestedQuestions)
+        ? s.suggestedQuestions.filter((q) => q && typeof q === "object").slice(0, 4)
+        : undefined,
     }));
     if (steps.length === 3 && steps[2]) {
       steps = [...steps, { ...steps[2], id: `${String(steps[2].id)}-extra` }];

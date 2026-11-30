@@ -121,6 +121,16 @@ export const fractionsLesson: Lesson = {
         roman: "Yeh ek poora pizza hai. Isse hum 1 whole kehte hain.",
         en: "This is one whole pizza. We call it 1 whole.",
       },
+      facts: [
+        { hi: "एक 'Whole' का मतलब है 1 पूरी चीज़ जिसका कोई टुकड़ा नहीं कटा हो।", roman: "Ek 'Whole' ka matlab hai 1 poori cheez jiska koi tukda nahi kata ho.", en: "One 'Whole' means 1 complete object with zero pieces removed." },
+        { hi: "जैसे 1 पूरी रोटी, 1 सेब, या 1 चॉकलेट बार।", roman: "Jaise 1 poori roti, 1 apple, ya 1 chocolate bar.", en: "Everyday wholes include 1 full roti, 1 apple, or 1 chocolate bar." },
+        { hi: "हम किसी भी whole को 1/1, 2/2 या 4/4 भी लिख सकते हैं।", roman: "Hum kisi bhi whole ko 1/1, 2/2 ya 4/4 bhi likh sakte hain.", en: "A whole can also be written as 1/1, 2/2, or 4/4." },
+        { hi: "जब तक टुकड़े बराबर न हों, वे सही fraction नहीं बनते।", roman: "Jab tak tukde barabar na hon, woh sahi fraction nahi bante.", en: "Parts must be equal in size to form a valid fraction." },
+      ],
+      suggestedQuestions: [
+        { hi: "4/4 भी 1 whole कैसे होता है?", roman: "4/4 bhi 1 whole kaise hota hai?", en: "How does 4/4 equal 1 whole?" },
+        { hi: "असमान टुकड़ों को fraction क्यों नहीं कहते?", roman: "Unequal tukdon ko fraction kyon nahi kehte?", en: "Why must fraction pieces be equal?" },
+      ],
     },
     {
       id: "fractions-step-2",
@@ -139,6 +149,15 @@ export const fractionsLesson: Lesson = {
         roman: "Ab pizza ko 4 barabar tukdon mein kaato. Har tukda barabar hai.",
         en: "Now cut the pizza into 4 equal slices. Every slice is the same size.",
       },
+      facts: [
+        { hi: "पिज़्ज़ा को जितने ज़्यादा बराबर टुकड़ों में काटोगे, हर टुकड़ा उतना छोटा होगा।", roman: "Pizza ko jitne zyada barabar tukdon mein kaatoge, har tukda utna chhota hoga.", en: "Cutting a whole into more slices makes each individual slice smaller." },
+        { hi: "4 बराबर टुकड़ों में से हर टुकड़ा कुल हिस्से का 25% होता है।", roman: "4 barabar tukdon mein se har tukda kul hisse ka 25% hota hai.", en: "Each of 4 equal slices equals exactly 25% of the whole." },
+        { hi: "1/2 टुकड़ा 1/4 टुकड़े से दोगुना बड़ा होता है।", roman: "1/2 tukda 1/4 tukde se duguna bada hota hai.", en: "A 1/2 slice is twice as large as a 1/4 slice." },
+        { hi: "बँटवारे में बराबर हिस्से करने के लिए fractions सबसे काम आते हैं।", roman: "Sharing mein barabar hisse karne ke liye fractions sabse kaam aate hain.", en: "Fractions let us share food or money fairly into equal portions." },
+      ],
+      suggestedQuestions: [
+        { hi: "1/2 या 1/4 में कौन बड़ा है?", roman: "1/2 ya 1/4 mein kaun bada hai?", en: "Which is bigger, 1/2 or 1/4?" },
+      ],
     },
     {
       id: "fractions-step-3",
@@ -158,6 +177,15 @@ export const fractionsLesson: Lesson = {
         roman: "Tumne 1 tukda liya. Ise hum 1/4 likhte hain, yaani ek-chauthai. Ise fraction kehte hain.",
         en: "You took 1 slice. We write it as 1/4, one-fourth. This is called a fraction.",
       },
+      facts: [
+        { hi: "1/4 को हिंदी में 'एक-चौथाई' और English में 'One-fourth' या 'Quarter' कहते हैं।", roman: "1/4 ko Hindi mein 'Ek-chauthai' aur English mein 'Quarter' kehte hain.", en: "1/4 is called 'one-fourth' or a 'quarter' (like 15 minutes of an hour)." },
+        { hi: "25 पैसे 1 रुपये का 1/4 हिस्सा है।", roman: "25 paise 1 rupaye ka 1/4 hissa hai.", en: "A 25-paisa coin is 1/4 of a 1-rupee coin." },
+        { hi: "बचे हुए 3 टुकड़े 3/4 हिस्सा बनाते हैं।", roman: "Bache hue 3 tukde 3/4 hissa banate hain.", en: "The remaining 3 slices make 3/4 of the pizza." },
+        { hi: "1/4 + 3/4 मिलकर फिर से 4/4 यानी 1 whole बन जाते हैं।", roman: "1/4 + 3/4 milkar phir se 4/4 yaani 1 whole ban jaate hain.", en: "1/4 + 3/4 adds back up to 4/4 = 1 whole." },
+      ],
+      suggestedQuestions: [
+        { hi: "क्या 2/8 और 1/4 बराबर हैं?", roman: "Kya 2/8 aur 1/4 barabar hain?", en: "Are 2/8 and 1/4 equivalent fractions?" },
+      ],
     },
     {
       id: "fractions-step-4",
@@ -183,6 +211,15 @@ export const fractionsLesson: Lesson = {
         roman: "Neeche ki sankhya, yaani denominator, batati hai ki kul kitne barabar tukde hain. Upar ki sankhya, yaani numerator, batati hai ki tumne kitne liye.",
         en: "The bottom number, the denominator, tells how many equal slices there are. The top number, the numerator, tells how many you took.",
       },
+      facts: [
+        { hi: "Numerator (अंश) हमेशा रेखा के ऊपर लिखा जाता है।", roman: "Numerator (Ansh) hamesha line ke upar likha jaata hai.", en: "Numerator sits on top and counts selected parts." },
+        { hi: "Denominator (हर) हमेशा रेखा के नीचे रहता है और कुल हिस्से बताता है।", roman: "Denominator (Har) line ke neeche rehta hai aur total equal parts batata hai.", en: "Denominator sits at the bottom ('D' for Down!) and counts total equal parts." },
+        { hi: "Denominator कभी 0 नहीं हो सकता क्योंकि 0 टुकड़ों में कुछ नहीं बाँट सकते।", roman: "Denominator kabhi 0 nahi ho sakta kyunki 0 tukdon mein nahi baant sakte.", en: "Denominator can never be 0 because you cannot divide into zero parts." },
+        { hi: "बीच की आड़ी लाइन को Vinculum (division bar) कहते हैं।", roman: "Beech ki line ko Vinculum yaani division bar kehte hain.", en: "The horizontal bar between them represents division (Numerator ÷ Denominator)." },
+      ],
+      suggestedQuestions: [
+        { hi: "Denominator 0 क्यों नहीं हो सकता?", roman: "Denominator 0 kyon nahi ho sakta?", en: "Why can the denominator never be zero?" },
+      ],
     },
     {
       id: "fractions-step-5",
@@ -202,6 +239,15 @@ export const fractionsLesson: Lesson = {
         roman: "Agar tum 3 tukde kha lo, toh 3/4 hua. Yaani 4 barabar hisson mein se 3 hisse.",
         en: "If you eat 3 slices, that is 3/4. That means 3 parts out of 4 equal parts.",
       },
+      facts: [
+        { hi: "3/4 को हिंदी में 'तीन-चौथाई' या 'पौन' (75%) भी कहते हैं।", roman: "3/4 ko 'teen-chauthai' ya 'paun' (75%) bhi kehte hain.", en: "3/4 equals three-quarters or 75% of the whole." },
+        { hi: "घड़ी में 45 मिनट 1 घंटे का 3/4 भाग होता है।", roman: "Ghadi mein 45 minute 1 ghante ka 3/4 hissa hota hai.", en: "45 minutes on a clock is 3/4 of a full hour." },
+        { hi: "6/8 और 9/12 दोनों 3/4 के बराबर (equivalent) हैं।", roman: "6/8 aur 9/12 dono 3/4 ke equivalent fractions hain.", en: "6/8 and 9/12 represent the exact same amount as 3/4." },
+        { hi: "जब Numerator, Denominator से छोटा हो तो उसे Proper Fraction कहते हैं।", roman: "Jab Numerator, Denominator se chhota ho toh use Proper Fraction kehte hain.", en: "When numerator < denominator (like 3/4), it is a Proper Fraction." },
+      ],
+      suggestedQuestions: [
+        { hi: "Equivalent fractions क्या होते हैं?", roman: "Equivalent fractions kya hote hain?", en: "What are equivalent fractions?" },
+      ],
     },
   ],
   question: {

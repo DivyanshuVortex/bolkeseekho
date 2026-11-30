@@ -232,6 +232,10 @@ export interface LessonStep {
   id: string;
   visual: VisualSpec;
   say: Line;
+  /** 4-5 concise key facts for deep detail & tap-to-question exploration. */
+  facts?: Line[];
+  /** Suggested cross-question chips for this step. */
+  suggestedQuestions?: Line[];
 }
 
 export type Expected =

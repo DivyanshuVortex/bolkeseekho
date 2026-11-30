@@ -1,5 +1,5 @@
-// answers/crossQuestions.ts — minimal showcase offline follow-up Q&A (only 2 showcase topics)
-// Every other topic is answered dynamically by /api/ask with custom 2D/3D visuals.
+// answers/crossQuestions.ts — offline showcase Q&A knowledge base (Solar System & Fractions)
+// All other topics and live deep-dives are answered dynamically via /api/ask.
 
 import type { Line, VisualSpec } from "@/lib/types";
 import { normalize } from "@/lib/nlu/normalize";
@@ -63,6 +63,33 @@ const QA_RULES: QaRule[] = [
       ],
     },
   },
+  {
+    topicId: "solar-system",
+    patterns: [/\b(hot|hottest|venus|garam)\b/i, /गर्म|शुक्र/],
+    answer: {
+      hi: "Venus (शुक्र) 465°C तापमान के साथ सबसे गर्म ग्रह है क्योंकि इसके CO₂ बादल सूरज की गर्मी को बाहर निकलने नहीं देते!",
+      roman: "Venus 465°C ke saath sabse garam planet hai kyunki uske ghane CO2 clouds green-house effect se heat ko andar lock kar lete hain!",
+      en: "Venus is the hottest planet at 465 °C because its ultra-thick carbon dioxide clouds trap heat like a heavy greenhouse blanket!",
+    },
+  },
+  {
+    topicId: "solar-system",
+    patterns: [/\b(ring|rings|saturn|shani|chhalla)\b/i, /शनि|छल्ले/],
+    answer: {
+      hi: "Saturn के छल्ले पानी की बर्फ़ और चट्टानों के अरबों छोटे-बड़े टुकड़ों से बने हैं जो इसके चारों ओर घूमते हैं!",
+      roman: "Saturn ke rings water ice aur rocky dust ke karodon chhote-bade tukdon se bane hain jo bahut tezi se orbit karte hain!",
+      en: "Saturn's bright rings are made of billions of chunks of pure water ice and dust orbiting at high speed!",
+    },
+  },
+  {
+    topicId: "solar-system",
+    patterns: [/\b(season|seasons|tilt|year|neptune|moon|shine|life|oxygen)\b/i, /मौसम|चाँद|जीवन/],
+    answer: {
+      hi: "पृथ्वी का 23.5° झुकाव और 365 दिन की परिक्रमा मौसम बदलती है, जबकि चाँद सूरज की रोशनी को reflect करके चमकता है।",
+      roman: "Earth ki 23.5° tilted orbit seasons banati hai, aur Moon Suraj ki light ko reflect karke raat mein chamakta hai.",
+      en: "Earth's 23.5-degree tilted orbit creates seasons over 365 days, while our Moon shines purely by reflecting sunlight!",
+    },
+  },
 
   // --- FRACTIONS SHOWCASE ---
   {
@@ -88,6 +115,24 @@ const QA_RULES: QaRule[] = [
       ],
     },
   },
+  {
+    topicId: "fractions",
+    patterns: [/\b(zero|0|shunya|denominator)\b/i, /शून्य|जीरो/],
+    answer: {
+      hi: "Denominator कभी 0 नहीं हो सकता, क्योंकि तुम किसी पिज़्ज़ा को 0 बराबर टुकड़ों में नहीं बाँट सकते!",
+      roman: "Denominator kabhi 0 nahi ho sakta, kyunki kisi whole cheez ko 0 barabar tukdon mein divide karna impossible hai!",
+      en: "The denominator can never be 0 because you cannot split one whole pizza into zero equal pieces!",
+    },
+  },
+  {
+    topicId: "fractions",
+    patterns: [/\b(equivalent|4\/4|2\/8|equal|barabar|whole)\b/i, /बराबर/],
+    answer: {
+      hi: "1/4 और 2/8 बराबर (equivalent) हैं, और जब numerator व denominator एक जैसे हों (जैसे 4/4) तो वह पूरा 1 whole बन जाता है!",
+      roman: "1/4 aur 2/8 equivalent fractions hain kyunki dono same hissa dikhate hain, aur 4/4 milkar poora 1 whole ban jaata hai!",
+      en: "1/4 and 2/8 are equivalent fractions showing the exact same portion, and when top equals bottom (like 4/4), you have 1 complete whole!",
+    },
+  },
 ];
 
 export function answerCrossQuestionOffline(
@@ -106,9 +151,9 @@ export function answerCrossQuestionOffline(
   return {
     matched: false,
     answer: {
-      hi: "बहुत अच्छा सवाल! इस टॉपिक के गहरे सवालों के लिए ऊपर AI key सेट करो, फिर मैं किसी भी टॉपिक का जवाब 2D और 3D मॉडल के साथ दूँगा।",
-      roman: "Bahut achha sawal! Har topic ke deep sawalon ke liye AI key enable rakho, toh main kisi bhi topic ka jawab 2D aur 3D diagram ke saath dunga.",
-      en: "Great question! With AI mode active, I can answer deep questions and draw custom 2D and 3D diagrams for any topic.",
+      hi: "बहुत अच्छा सवाल! इस बिंदु पर और गहरे जवाब व कस्टम 2D/3D मॉडल के लिए AI मोड सक्रिय रखें।",
+      roman: "Bahut achha sawal! Har fact par deep explanation aur custom 2D/3D visuals ke liye AI key enable rakho.",
+      en: "Great question! Enable AI mode to explore deep explanations and custom 2D/3D visuals for any follow-up question.",
     },
   };
 }
