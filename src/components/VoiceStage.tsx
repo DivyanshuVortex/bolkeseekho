@@ -156,6 +156,14 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   }, []);
 
   const lang = ctx.activeLang;
+
+  useEffect(() => {
+    const htmlLang = lang === "hinglish" ? "hi-Latn" : lang;
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = htmlLang;
+    }
+  }, [lang]);
+
   const pack = getPack(lang);
   const ui = pack.ui;
 
@@ -230,7 +238,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   };
 
   return (
-    <main className="bks-shell">
+    <main className="bks-shell bg-red-500">
       {/* Full-Width Top Bar */}
       <header
         style={{
