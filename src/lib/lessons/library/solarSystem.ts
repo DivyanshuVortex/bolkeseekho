@@ -1,165 +1,26 @@
-// lessons/library/solarSystem.ts — Showcase 1: Solar System using generic 2D & 3D engines
+// lessons/library/solarSystem.ts — Showcase 1: Detailed 6-step Solar System lesson using generic 2D SVG & 3D engines
 
-import type { Diagram2DSpec, Lesson, Scene3DSpec } from "@/lib/types";
+import type { Lesson, Scene3DSpec } from "@/lib/types";
 
-function makeSolar2D(opts: {
-  title: string;
-  subtitle: string;
-  highlight?: "sun" | "mercury" | "earth" | "all";
-  showOrder?: boolean;
-}): Diagram2DSpec {
-  const cx = 480;
-  const cy = 285;
-  const planets = [
-    { name: "Mercury", rx: 86, ry: 44, ang: -35, r: 9, col: "#cbd5e1" },
-    { name: "Venus", rx: 124, ry: 64, ang: 28, r: 12, col: "#fde68a" },
-    { name: "Earth", rx: 168, ry: 86, ang: 150, r: 14, col: "#38bdf8" },
-    { name: "Mars", rx: 212, ry: 108, ang: 215, r: 11, col: "#f87171" },
-    { name: "Jupiter", rx: 274, ry: 138, ang: -15, r: 22, col: "#fb923c" },
-    { name: "Saturn", rx: 332, ry: 166, ang: 195, r: 18, col: "#fcd34d" },
-    { name: "Uranus", rx: 382, ry: 190, ang: 115, r: 14, col: "#67e8f9" },
-    { name: "Neptune", rx: 426, ry: 210, ang: -120, r: 14, col: "#60a5fa" },
-  ];
-
-  const elements: Diagram2DSpec["elements"] = [];
-
-  for (const p of planets) {
-    const isFocus =
-      opts.highlight === "all" ||
-      (opts.highlight === "mercury" && p.name === "Mercury") ||
-      (opts.highlight === "earth" && p.name === "Earth");
-    elements.push({
-      kind: "ellipse",
-      cx,
-      cy,
-      rx: p.rx,
-      ry: p.ry,
-      fill: "none",
-      stroke: isFocus ? "#94a3b8" : "#334155",
-      strokeWidth: isFocus ? 1.8 : 1.1,
-      dashed: p.name !== "Earth",
-      opacity: isFocus ? 0.9 : 0.45,
-    });
-  }
-
-  elements.push({
-    kind: "circle",
-    cx,
-    cy,
-    r: 36,
-    fill: "#fef08a",
-    fillTo: "#ea580c",
-    glow: true,
-    animate: "pulse",
-    label: "Sun",
-  });
-
-  for (const p of planets) {
-    const rad = (p.ang * Math.PI) / 180;
-    const px = cx + p.rx * Math.cos(rad);
-    const py = cy + p.ry * Math.sin(rad);
-    const isFocus =
-      opts.highlight === "all" ||
-      (opts.highlight === "mercury" && p.name === "Mercury") ||
-      (opts.highlight === "earth" && p.name === "Earth");
-
-    if (p.name === "Saturn") {
-      elements.push({
-        kind: "ellipse",
-        cx: px,
-        cy: py,
-        rx: 32,
-        ry: 9,
-        rotate: -18,
-        fill: "none",
-        stroke: "#fef3c7",
-        strokeWidth: 3.5,
-        opacity: isFocus ? 0.9 : 0.4,
-      });
-    }
-
-    elements.push({
-      kind: "circle",
-      cx: px,
-      cy: py,
-      r: p.r,
-      fill: p.col,
-      stroke: isFocus && opts.highlight !== "all" ? "#ffffff" : undefined,
-      strokeWidth: isFocus ? 2.5 : 0,
-      opacity: isFocus ? 1 : 0.35,
-      animate: isFocus && opts.highlight !== "all" ? "pulse" : undefined,
-      label: opts.highlight === "all" || isFocus ? p.name : undefined,
-    });
-  }
-
-  if (opts.highlight === "mercury") {
-    elements.push({
-      kind: "callout",
-      x: 735,
-      y: 115,
-      text: "1st: Mercury (Closest)",
-      color: "#fef3c7",
-      targetX: cx + 86 * Math.cos((-35 * Math.PI) / 180),
-      targetY: cy + 44 * Math.sin((-35 * Math.PI) / 180),
-      animate: "pop",
-    });
-  } else if (opts.highlight === "earth") {
-    elements.push({
-      kind: "callout",
-      x: 190,
-      y: 440,
-      text: "3rd: Earth (Air + Water + Life)",
-      color: "#7dd3fc",
-      targetX: cx + 168 * Math.cos((150 * Math.PI) / 180),
-      targetY: cy + 86 * Math.sin((150 * Math.PI) / 180),
-      animate: "pop",
-    });
-  }
-
-  if (opts.showOrder) {
-    elements.push({
-      kind: "arrow",
-      x1: cx + 44,
-      y1: cy,
-      x2: cx + 165,
-      y2: cy - 82,
-      cx: cx + 120,
-      cy: cy - 110,
-      color: "#fbbf24",
-      strokeWidth: 3,
-      dashed: true,
-      animate: "flow",
-      label: "1 Year Orbit",
-    });
-  }
-
-  return {
-    type: "diagram2d",
-    theme: "space",
-    title: opts.title,
-    subtitle: opts.subtitle,
-    elements,
-  };
-}
-
-function makeSolar3D(title: string): Scene3DSpec {
-  return {
-    type: "scene3d",
-    theme: "space",
-    title,
-    objects: [
-      { id: "sun", shape: "sphere", position: [0, 0, 0], radius: 0.72, color: "#fbbf24", texture: "sun", label: "Sun", spin: 0.35 },
-      { id: "mercury", shape: "sphere", position: [1.15, 0, 0], radius: 0.16, color: "#cbd5e1", orbitRadius: 1.15, orbitSpeed: 1.35, label: "Mercury" },
-      { id: "venus", shape: "sphere", position: [1.58, 0, 0], radius: 0.22, color: "#fde68a", texture: "banded", orbitRadius: 1.58, orbitSpeed: 1.0 },
-      { id: "earth", shape: "sphere", position: [2.08, 0, 0], radius: 0.27, color: "#38bdf8", texture: "earth", orbitRadius: 2.08, orbitSpeed: 0.78, label: "Earth", spin: 0.8 },
-      { id: "mars", shape: "sphere", position: [2.56, 0, 0], radius: 0.2, color: "#f87171", orbitRadius: 2.56, orbitSpeed: 0.6 },
-      { id: "jupiter", shape: "sphere", position: [3.28, 0, 0], radius: 0.46, color: "#fb923c", texture: "banded", orbitRadius: 3.28, orbitSpeed: 0.4, label: "Jupiter" },
-      { id: "saturn", shape: "sphere", position: [4.1, 0, 0], radius: 0.38, color: "#fcd34d", texture: "banded", ringColor: "#fef3c7", orbitRadius: 4.1, orbitSpeed: 0.28, label: "Saturn" },
-      { id: "uranus", shape: "sphere", position: [4.75, 0, 0], radius: 0.26, color: "#67e8f9", orbitRadius: 4.75, orbitSpeed: 0.2 },
-      { id: "neptune", shape: "sphere", position: [5.35, 0, 0], radius: 0.26, color: "#3b82f6", orbitRadius: 5.35, orbitSpeed: 0.15, label: "Neptune" },
-    ],
-  };
-}
+const FULL_SOLAR_ORBIT_3D = (title: string): Scene3DSpec => ({
+  type: "scene3d",
+  theme: "space",
+  title,
+  objects: [
+    { id: "sun", shape: "sphere", position: [0, 0, 0], radius: 0.72, color: "#fbbf24", texture: "sun", label: "Sun", spin: 0.35 },
+    { id: "mercury", shape: "sphere", position: [1.15, 0, 0], radius: 0.14, color: "#cbd5e1", orbitRadius: 1.15, orbitSpeed: 1.45, label: "Mercury" },
+    { id: "venus", shape: "sphere", position: [1.58, 0, 0], radius: 0.21, color: "#fde68a", texture: "banded", orbitRadius: 1.58, orbitSpeed: 1.05, label: "Venus" },
+    { id: "earth", shape: "sphere", position: [2.08, 0, 0], radius: 0.25, color: "#38bdf8", texture: "earth", orbitRadius: 2.08, orbitSpeed: 0.8, label: "Earth", spin: 0.8 },
+    { id: "mars", shape: "sphere", position: [2.56, 0, 0], radius: 0.18, color: "#f87171", orbitRadius: 2.56, orbitSpeed: 0.62, label: "Mars" },
+    { id: "jupiter", shape: "sphere", position: [3.28, 0, 0], radius: 0.48, color: "#fb923c", texture: "banded", orbitRadius: 3.28, orbitSpeed: 0.4, label: "Jupiter" },
+    { id: "saturn", shape: "sphere", position: [4.1, 0, 0], radius: 0.38, color: "#fcd34d", texture: "banded", ringColor: "#fef3c7", orbitRadius: 4.1, orbitSpeed: 0.28, label: "Saturn" },
+    { id: "uranus", shape: "sphere", position: [4.75, 0, 0], radius: 0.26, color: "#67e8f9", ringColor: "#bae6fd", orbitRadius: 4.75, orbitSpeed: 0.2 },
+    { id: "neptune", shape: "sphere", position: [5.35, 0, 0], radius: 0.25, color: "#3b82f6", orbitRadius: 5.35, orbitSpeed: 0.15, label: "Neptune" },
+  ],
+  particles: [
+    { kind: "orbit", origin: [0, 0, 0], spread: 2.9, color: "#94a3b8", count: 16 },
+  ],
+});
 
 export const solarSystemLesson: Lesson = {
   id: "solar-system-v1",
@@ -175,118 +36,175 @@ export const solarSystemLesson: Lesson = {
       id: "solar-step-1",
       visual: {
         type: "bundle",
-        diagram2d: makeSolar2D({
-          title: "The Sun at the Center",
-          subtitle: "Star of hot glowing gas",
-          highlight: "sun",
-        }),
+        diagram2d: {
+          type: "diagram2d",
+          theme: "space",
+          title: "1. The Sun — Our Star Engine",
+          subtitle: "Holds 99.8% of the Solar System mass & anchors every orbit with gravity",
+          svg: "<defs><radialGradient id='corona' cx='50%' cy='50%' r='50%'><stop offset='0%' stop-color='#fef9c3'/><stop offset='38%' stop-color='#fbbf24'/><stop offset='68%' stop-color='#ea580c' stop-opacity='0.65'/><stop offset='100%' stop-color='#ea580c' stop-opacity='0'/></radialGradient><radialGradient id='coreG' cx='45%' cy='42%' r='55%'><stop offset='0%' stop-color='#ffffff'/><stop offset='40%' stop-color='#fef08a'/><stop offset='100%' stop-color='#f97316'/></radialGradient><marker id='rayArr' markerWidth='9' markerHeight='9' refX='7' refY='4.5' orient='auto'><path d='M1 1 L8 4.5 L1 8 Z' fill='#fde047'/></marker></defs><circle class='bks-lit-pulse' cx='480' cy='290' r='165' fill='url(#corona)'/><circle cx='480' cy='290' r='92' fill='url(#coreG)' stroke='#fef08a' stroke-width='3'/><circle cx='480' cy='290' r='40' fill='#ffffff' fill-opacity='0.45' stroke='#fef9c3' stroke-width='2' stroke-dasharray='5 4'/><path class='bks-diagram-flow' d='M 480 185 L 480 120' stroke='#fde047' stroke-width='3' stroke-dasharray='7 5' marker-end='url(#rayArr)'/><path class='bks-diagram-flow' d='M 578 250 L 645 215' stroke='#fde047' stroke-width='3' stroke-dasharray='7 5' marker-end='url(#rayArr)'/><path class='bks-diagram-flow' d='M 382 250 L 315 215' stroke='#fde047' stroke-width='3' stroke-dasharray='7 5' marker-end='url(#rayArr)'/><rect x='82' y='150' width='205' height='56' rx='12' fill='#0f172a' fill-opacity='0.9' stroke='#fbbf24' stroke-width='1.5'/><text x='184' y='174' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>Core: 15 Million °C</text><text x='184' y='193' text-anchor='middle' fill='#cbd5e1' font-size='11.5'>Hydrogen turns into Helium</text><rect x='672' y='150' width='205' height='56' rx='12' fill='#0f172a' fill-opacity='0.9' stroke='#f97316' stroke-width='1.5'/><text x='774' y='174' text-anchor='middle' fill='#fed7aa' font-size='13' font-weight='800'>99.8% Total Mass</text><text x='774' y='193' text-anchor='middle' fill='#cbd5e1' font-size='11.5'>Gravity keeps planets in orbit</text><rect x='345' y='458' width='270' height='42' rx='12' fill='#0f172a' fill-opacity='0.9' stroke='#fde047' stroke-width='1.4'/><text x='480' y='484' text-anchor='middle' fill='#fef9c3' font-size='13' font-weight='700'>Light reaches Earth in ~8 minutes</text>",
+        },
         scene3d: {
           type: "scene3d",
           theme: "space",
-          title: "Sun: Center of the Solar System",
+          title: "The Sun: Gravity & Heat Source",
           objects: [
-            { id: "sun", shape: "sphere", position: [0, 0, 0], radius: 1.35, color: "#fbbf24", texture: "sun", label: "Sun (Star)", bob: true },
+            { id: "sun", shape: "sphere", position: [0, 0, 0], radius: 1.25, color: "#fbbf24", texture: "sun", label: "Sun (15M °C Core)", spin: 0.4 },
+            { id: "flare-ring", shape: "torus", position: [0, 0, 0], rotation: [1.1, 0.3, 0], radius: 1.75, color: "#f97316", spin: 0.5 },
+            { id: "merc-tiny", shape: "sphere", position: [2.4, 0.1, 0], radius: 0.16, color: "#cbd5e1", orbitRadius: 2.4, orbitSpeed: 1.1, label: "Orbiting Planet" },
           ],
           particles: [
-            { kind: "spark", origin: [0, 0, 0], spread: 2.0, color: "#fde047", count: 14 },
+            { kind: "spark", origin: [0, 0, 0], spread: 2.1, color: "#fde047", count: 16 },
           ],
         },
       },
       say: {
-        hi: "हमारे solar system के बीच में सूरज है। यह आग का एक बहुत बड़ा गोला है।",
-        roman: "Hamare solar system ke beech mein Suraj hai. Yeh aag ka ek bahut bada gola hai.",
-        en: "At the centre of our solar system is the Sun. It is a giant ball of hot glowing gas.",
+        hi: "हमारे solar system के केंद्र में सूरज है, जो पूरे सौरमंडल का 99.8% द्रव्यमान रखता है और अपनी gravity से सभी ग्रहों को बाँधता है। इसके अंदर हाइड्रोजन गैस के जुड़ने से विशाल गर्मी और रोशनी पैदा होती है।",
+        roman: "Hamare solar system ke center mein Suraj hai, jo poore system ka 99.8% mass rakhta hai aur gravity se sabhi planets ko baandhta hai. Iske andar Hydrogen se Helium banne par zabardast garmi aur light milti hai.",
+        en: "At the center of our solar system sits the Sun, holding 99.8% of all mass and anchoring every planet with gravity. Inside its 15-million-degree core, hydrogen fuses into helium to power light and heat.",
       },
     },
     {
       id: "solar-step-2",
       visual: {
         type: "bundle",
-        diagram2d: makeSolar2D({
-          title: "8 Planets Orbit the Sun",
-          subtitle: "Every planet moves on its own elliptical path",
-          highlight: "all",
-        }),
-        scene3d: makeSolar3D("8 Orbiting Planets"),
+        diagram2d: {
+          type: "diagram2d",
+          theme: "space",
+          title: "2. The 4 Rocky Inner Planets",
+          subtitle: "Small, solid metal-rock worlds orbiting closest to the Sun",
+          svg: "<defs><radialGradient id='sunEdge' cx='0%' cy='50%' r='90%'><stop offset='0%' stop-color='#fef9c3'/><stop offset='55%' stop-color='#fb923c'/><stop offset='100%' stop-color='#ea580c' stop-opacity='0'/></radialGradient></defs><circle cx='40' cy='290' r='135' fill='url(#sunEdge)'/><text x='56' y='295' fill='#451a03' font-size='16' font-weight='800'>SUN</text><path d='M 185 120 Q 250 290 185 460' fill='none' stroke='#334155' stroke-width='1.5' stroke-dasharray='5 5'/><path d='M 335 105 Q 405 290 335 475' fill='none' stroke='#475569' stroke-width='1.5' stroke-dasharray='5 5'/><path d='M 505 95 Q 585 290 505 485' fill='none' stroke='#38bdf8' stroke-width='2'/><path d='M 675 105 Q 745 290 675 475' fill='none' stroke='#f87171' stroke-width='1.5' stroke-dasharray='5 5'/><line x1='815' y1='105' x2='815' y2='485' stroke='#94a3b8' stroke-width='4' stroke-dasharray='3 9'/><text x='838' y='290' fill='#94a3b8' font-size='13' font-weight='700' transform='rotate(-90 838 290)' text-anchor='middle'>ASTEROID BELT</text><circle cx='217' cy='290' r='16' fill='#cbd5e1' stroke='#f8fafc' stroke-width='1.5'/><rect x='155' y='324' width='124' height='46' rx='10' fill='#0f172a' stroke='#cbd5e1' stroke-width='1.2'/><text x='217' y='344' text-anchor='middle' fill='#f8fafc' font-size='12.5' font-weight='800'>1. Mercury</text><text x='217' y='361' text-anchor='middle' fill='#94a3b8' font-size='11'>Closest &amp; Smallest</text><circle cx='370' cy='290' r='26' fill='#fde68a' stroke='#f59e0b' stroke-width='2.5'/><rect x='305' y='198' width='132' height='46' rx='10' fill='#0f172a' stroke='#fde68a' stroke-width='1.2'/><text x='371' y='218' text-anchor='middle' fill='#fef08a' font-size='12.5' font-weight='800'>2. Venus (~465°C)</text><text x='371' y='235' text-anchor='middle' fill='#cbd5e1' font-size='11'>Hottest Greenhouse</text><circle cx='545' cy='290' r='28' fill='#0284c7' stroke='#7dd3fc' stroke-width='2.5'/><ellipse cx='540' cy='284' rx='12' ry='8' fill='#22c55e'/><circle cx='586' cy='256' r='7' fill='#e2e8f0'/><rect x='480' y='336' width='132' height='46' rx='10' fill='#0f172a' stroke='#38bdf8' stroke-width='1.4'/><text x='546' y='356' text-anchor='middle' fill='#7dd3fc' font-size='12.5' font-weight='800'>3. Earth + Moon</text><text x='546' y='373' text-anchor='middle' fill='#cbd5e1' font-size='11'>Oceans &amp; Life</text><circle cx='710' cy='290' r='20' fill='#ef4444' stroke='#fca5a5' stroke-width='2'/><rect x='648' y='198' width='126' height='46' rx='10' fill='#0f172a' stroke='#f87171' stroke-width='1.2'/><text x='711' y='218' text-anchor='middle' fill='#fecaca' font-size='12.5' font-weight='800'>4. Mars</text><text x='711' y='235' text-anchor='middle' fill='#cbd5e1' font-size='11'>Rusty Red Planet</text>",
+        },
+        scene3d: {
+          type: "scene3d",
+          theme: "space",
+          title: "Inner Rocky Planets (1 to 4)",
+          objects: [
+            { id: "sun", shape: "sphere", position: [-3.1, 0, 0], radius: 0.9, color: "#fbbf24", texture: "sun", label: "Sun" },
+            { id: "merc", shape: "sphere", position: [-1.75, 0, 0], radius: 0.19, color: "#cbd5e1", label: "1. Mercury", bob: true },
+            { id: "venus", shape: "sphere", position: [-0.7, 0, 0], radius: 0.3, color: "#fde68a", texture: "banded", label: "2. Venus (Hottest)" },
+            { id: "earth", shape: "sphere", position: [0.55, 0, 0], radius: 0.33, color: "#38bdf8", texture: "earth", spin: 0.6, label: "3. Earth" },
+            { id: "mars", shape: "sphere", position: [1.7, 0, 0], radius: 0.23, color: "#ef4444", label: "4. Mars" },
+          ],
+          particles: [
+            { kind: "rising", origin: [2.75, -0.9, 0], spread: 0.5, color: "#94a3b8", count: 14 },
+          ],
+        },
       },
       say: {
-        hi: "सूरज के चारों तरफ 8 ग्रह यानी planets घूमते हैं। हर ग्रह अपने रास्ते पर चलता है।",
-        roman: "Suraj ke charon taraf 8 grah yaani planets ghoomte hain. Har grah apne raaste par chalta hai.",
-        en: "Eight planets go around the Sun. Each planet follows its own path.",
+        hi: "पहले चार ग्रह — Mercury, Venus, Earth और Mars — छोटे और चट्टानी हैं। बुध सबसे पास होने के बावजूद शुक्र सबसे गर्म है, क्योंकि शुक्र के घने बादल गर्मी रोक लेते हैं।",
+        roman: "Pehle chaar grah — Mercury, Venus, Earth aur Mars — chhote aur rocky hain. Mercury sabse paas hai, par Venus sabse garam hai kyunki uske ghane baadal heat rok lete hain.",
+        en: "The first four planets — Mercury, Venus, Earth, and Mars — are small, rocky worlds. Even though Mercury is closest to the Sun, Venus is hottest because its thick clouds trap heat like a blanket.",
       },
     },
     {
       id: "solar-step-3",
       visual: {
         type: "bundle",
-        diagram2d: makeSolar2D({
-          title: "Closest vs Farthest",
-          subtitle: "Mercury is #1, Neptune is #8",
-          highlight: "mercury",
-        }),
+        diagram2d: {
+          type: "diagram2d",
+          theme: "space",
+          title: "3. Asteroid Belt & Outer Giant Planets",
+          subtitle: "Beyond the rocky belt orbit 2 Gas Giants and 2 Freezing Ice Giants",
+          svg: "<defs><linearGradient id='jupG' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='#fdba74'/><stop offset='30%' stop-color='#ea580c'/><stop offset='55%' stop-color='#fed7aa'/><stop offset='80%' stop-color='#c2410c'/><stop offset='100%' stop-color='#fb923c'/></linearGradient><linearGradient id='satG' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='#fef08a'/><stop offset='50%' stop-color='#eab308'/><stop offset='100%' stop-color='#ca8a04'/></linearGradient></defs><line x1='110' y1='105' x2='110' y2='485' stroke='#94a3b8' stroke-width='6' stroke-dasharray='4 10'/><text x='86' y='295' fill='#cbd5e1' font-size='13' font-weight='800' transform='rotate(-90 86 295)' text-anchor='middle'>ASTEROID BELT</text><circle cx='280' cy='280' r='82' fill='url(#jupG)' stroke='#fed7aa' stroke-width='2'/><ellipse cx='306' cy='304' rx='18' ry='11' fill='#dc2626' fill-opacity='0.85'/><rect x='200' y='382' width='160' height='48' rx='10' fill='#0f172a' stroke='#fb923c' stroke-width='1.5'/><text x='280' y='403' text-anchor='middle' fill='#fed7aa' font-size='13' font-weight='800'>5. Jupiter (Biggest)</text><text x='280' y='420' text-anchor='middle' fill='#cbd5e1' font-size='11'>Great Red Spot Storm</text><ellipse cx='515' cy='280' rx='105' ry='28' transform='rotate(-18 515 280)' fill='none' stroke='#fef3c7' stroke-width='9' stroke-opacity='0.75'/><circle cx='515' cy='280' r='64' fill='url(#satG)'/><ellipse cx='515' cy='280' rx='105' ry='28' transform='rotate(-18 515 280)' fill='none' stroke='#fde68a' stroke-width='3'/><rect x='435' y='382' width='160' height='48' rx='10' fill='#0f172a' stroke='#fcd34d' stroke-width='1.5'/><text x='515' y='403' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>6. Saturn</text><text x='515' y='420' text-anchor='middle' fill='#cbd5e1' font-size='11'>Ice &amp; Rock Rings</text><ellipse cx='705' cy='280' rx='14' ry='54' transform='rotate(12 705 280)' fill='none' stroke='#bae6fd' stroke-width='3'/><circle cx='705' cy='280' r='40' fill='#67e8f9'/><rect x='642' y='382' width='126' height='48' rx='10' fill='#0f172a' stroke='#67e8f9' stroke-width='1.4'/><text x='705' y='403' text-anchor='middle' fill='#cffafe' font-size='13' font-weight='800'>7. Uranus</text><text x='705' y='420' text-anchor='middle' fill='#cbd5e1' font-size='11'>Spins on its Side</text><circle cx='850' cy='280' r='39' fill='#2563eb' stroke='#93c5fd' stroke-width='2'/><rect x='788' y='382' width='124' height='48' rx='10' fill='#0f172a' stroke='#60a5fa' stroke-width='1.4'/><text x='850' y='403' text-anchor='middle' fill='#bfdbfe' font-size='13' font-weight='800'>8. Neptune</text><text x='850' y='420' text-anchor='middle' fill='#cbd5e1' font-size='11'>Supersonic Winds</text>",
+        },
         scene3d: {
           type: "scene3d",
           theme: "space",
-          title: "Mercury Nearest, Neptune Farthest",
+          title: "Outer Giants (Jupiter to Neptune)",
           objects: [
-            { id: "sun", shape: "sphere", position: [-2.6, 0, 0], radius: 0.9, color: "#fbbf24", texture: "sun", label: "Sun" },
-            { id: "mercury", shape: "sphere", position: [-1.1, 0, 0], radius: 0.24, color: "#cbd5e1", label: "1. Mercury", bob: true },
-            { id: "earth", shape: "sphere", position: [0.3, 0, 0], radius: 0.36, color: "#38bdf8", texture: "earth", label: "3. Earth" },
-            { id: "neptune", shape: "sphere", position: [2.6, 0, 0], radius: 0.35, color: "#3b82f6", label: "8. Neptune" },
+            { id: "jupiter", shape: "sphere", position: [-2.3, 0.1, 0], radius: 0.95, color: "#fb923c", texture: "banded", spin: 0.5, label: "5. Jupiter (Gas Giant)" },
+            { id: "saturn", shape: "sphere", position: [0.1, 0.1, 0], radius: 0.72, color: "#fcd34d", texture: "banded", ringColor: "#fef3c7", label: "6. Saturn (Rings)" },
+            { id: "uranus", shape: "sphere", position: [2.0, 0, 0], radius: 0.45, color: "#67e8f9", ringColor: "#bae6fd", label: "7. Uranus" },
+            { id: "neptune", shape: "sphere", position: [3.2, 0, 0], radius: 0.44, color: "#3b82f6", label: "8. Neptune (Ice Giant)" },
           ],
-          arrows: [
-            { from: [-2.0, -1.1, 0], to: [-1.1, -0.45, 0], color: "#fde047", label: "Nearest" },
-            { from: [-1.7, -1.2, 0], to: [2.5, -0.5, 0], color: "#60a5fa", label: "Farthest" },
+          particles: [
+            { kind: "orbit", origin: [-3.4, 0, 0], spread: 0.8, color: "#94a3b8", count: 10 },
           ],
         },
       },
       say: {
-        hi: "सूरज के सबसे पास वाला ग्रह Mercury यानी बुध है। सबसे दूर Neptune है।",
-        roman: "Suraj ke sabse paas wala grah Mercury yaani Budh hai. Sabse door Neptune hai.",
-        en: "Mercury is the planet nearest to the Sun. Neptune is the farthest.",
+        hi: "मंगल के बाद Asteroid Belt है, और उसके पार चार विशाल बाहरी ग्रह हैं — Jupiter और Saturn गैस के बने हैं, जबकि Uranus और Neptune बर्फीले हैं। इनमें Jupiter सबसे बड़ा और Saturn सुंदर छल्लों वाला है।",
+        roman: "Mars ke baad Asteroid Belt hai, aur uske paar chaar vishaal planets hain — Jupiter aur Saturn gas giants hain, jabki Uranus aur Neptune ice giants hain. Jupiter sabse bada hai aur Saturn ke rings ice aur rock se bane hain.",
+        en: "Beyond Mars lies the rocky Asteroid Belt, followed by four outer giants: Jupiter and Saturn made mostly of gas, and Uranus and Neptune made of freezing ices. Jupiter is the largest, while Saturn shines with wide icy rings.",
       },
     },
     {
       id: "solar-step-4",
       visual: {
         type: "bundle",
-        diagram2d: makeSolar2D({
-          title: "Planet Earth — 3rd from Sun",
-          subtitle: "Right temperature for air, water & life",
-          highlight: "earth",
-        }),
+        diagram2d: {
+          type: "diagram2d",
+          theme: "space",
+          title: "4. Dramatic Size Comparison",
+          subtitle: "Jupiter could hold 1,300 Earths — and the Sun could hold 1,300,000!",
+          svg: "<defs><linearGradient id='barS' x1='0' y1='0' x2='1' y2='0'><stop offset='0%' stop-color='#38bdf8'/><stop offset='100%' stop-color='#f97316'/></linearGradient></defs><line x1='80' y1='330' x2='890' y2='330' stroke='#334155' stroke-width='2'/><circle cx='120' cy='330' r='10' fill='#cbd5e1'/><text x='120' y='370' text-anchor='middle' fill='#cbd5e1' font-size='12' font-weight='700'>Mercury</text><circle cx='200' cy='330' r='19' fill='#fde68a'/><text x='200' y='370' text-anchor='middle' fill='#fde68a' font-size='12' font-weight='700'>Venus</text><circle cx='290' cy='330' r='21' fill='#38bdf8'/><text x='290' y='370' text-anchor='middle' fill='#7dd3fc' font-size='12' font-weight='700'>Earth (1x)</text><circle cx='370' cy='330' r='13' fill='#ef4444'/><text x='370' y='370' text-anchor='middle' fill='#fca5a5' font-size='12' font-weight='700'>Mars</text><circle cx='505' cy='295' r='92' fill='#fb923c' stroke='#fed7aa' stroke-width='2.5'/><text x='505' y='412' text-anchor='middle' fill='#fed7aa' font-size='13.5' font-weight='800'>Jupiter (11x Earth width!)</text><ellipse cx='705' cy='305' rx='95' ry='24' transform='rotate(-14 705 305)' fill='none' stroke='#fef3c7' stroke-width='6'/><circle cx='705' cy='305' r='68' fill='#fcd34d'/><text x='705' y='412' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>Saturn (9x)</text><circle cx='835' cy='316' r='34' fill='#67e8f9'/><text x='835' y='370' text-anchor='middle' fill='#cffafe' font-size='12' font-weight='700'>Uranus</text><circle cx='905' cy='317' r='32' fill='#3b82f6'/><text x='905' y='370' text-anchor='middle' fill='#93c5fd' font-size='12' font-weight='700'>Neptune</text><rect x='230' y='110' width='500' height='44' rx='12' fill='#0f172a' stroke='#fbbf24' stroke-width='1.5'/><text x='480' y='137' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>Smallest: Mercury  |  Biggest Planet: Jupiter  |  Star: Sun (109x Earth)</text>",
+        },
         scene3d: {
           type: "scene3d",
           theme: "space",
-          title: "Earth: Our Living Planet",
+          title: "Relative Planet Sizes",
           objects: [
-            { id: "earth", shape: "sphere", position: [0, 0, 0], radius: 1.25, color: "#38bdf8", texture: "earth", spin: 0.55, label: "Earth (3rd Planet)" },
-            { id: "moon", shape: "sphere", position: [2.2, 0.25, 0], radius: 0.26, color: "#cbd5e1", orbitRadius: 2.2, orbitSpeed: 0.85, label: "Moon" },
+            { id: "merc", shape: "sphere", position: [-3.1, 0, 0], radius: 0.18, color: "#cbd5e1", label: "Mercury (Tiny)" },
+            { id: "earth", shape: "sphere", position: [-1.8, 0, 0], radius: 0.36, color: "#38bdf8", texture: "earth", spin: 0.6, label: "Earth (1x)" },
+            { id: "saturn", shape: "sphere", position: [0.1, 0, 0], radius: 0.88, color: "#fcd34d", texture: "banded", ringColor: "#fef3c7", label: "Saturn (9x)" },
+            { id: "jupiter", shape: "sphere", position: [2.45, 0, 0], radius: 1.28, color: "#fb923c", texture: "banded", label: "Jupiter (11x)", bob: true },
+          ],
+          arrows: [
+            { from: [-3.1, -1.0, 0], to: [2.45, -1.4, 0], color: "#fbbf24", label: "Smallest to Biggest" },
           ],
         },
       },
       say: {
-        hi: "हमारी पृथ्वी यानी Earth तीसरे नंबर पर आती है। यहीं हवा, पानी और जीवन है।",
-        roman: "Hamari Prithvi yaani Earth teesre number par aati hai. Yahin hawa, paani aur jeevan hai.",
-        en: "Our Earth is the third planet from the Sun. It has air, water, and life.",
+        hi: "आकार की तुलना करें तो Mercury सबसे छोटा और Earth के लगभग 11 गुना चौड़ा Jupiter सबसे बड़ा ग्रह है। वहीं हमारा सूरज इन सबसे भी विशाल है — वह धरती से 109 गुना चौड़ा है।",
+        roman: "Size compare karein toh Mercury sabse chhota aur Earth se 11 guna chauda Jupiter sabse bada planet hai. Lekin Suraj in sabse bhi huge hai — Earth se lagbhag 109 guna chauda!",
+        en: "Comparing sizes shows Mercury is the smallest planet while Jupiter is the giant, spanning 11 Earths wide. Yet even Jupiter is dwarfed by the Sun, which is 109 times wider than Earth.",
       },
     },
     {
       id: "solar-step-5",
       visual: {
         type: "bundle",
-        diagram2d: makeSolar2D({
-          title: "Orbit = 1 Year, Spin = Day & Night",
-          subtitle: "Earth completes 1 full orbit in 365 days",
-          highlight: "earth",
-          showOrder: true,
-        }),
-        scene3d: makeSolar3D("1 Year Orbit + Axis Spin"),
+        diagram2d: {
+          type: "diagram2d",
+          theme: "space",
+          title: "5. Earth — The Living Goldilocks Planet",
+          subtitle: "Right distance for liquid oceans, protective atmosphere & Moon tides",
+          svg: "<defs><radialGradient id='atmo' cx='50%' cy='50%' r='50%'><stop offset='72%' stop-color='#38bdf8' stop-opacity='0.28'/><stop offset='100%' stop-color='#38bdf8' stop-opacity='0'/></radialGradient><radialGradient id='eGlow' cx='38%' cy='35%' r='65%'><stop offset='0%' stop-color='#7dd3fc'/><stop offset='50%' stop-color='#0284c7'/><stop offset='100%' stop-color='#0c4a6e'/></radialGradient></defs><circle class='bks-lit-pulse' cx='430' cy='285' r='165' fill='url(#atmo)'/><circle cx='430' cy='285' r='115' fill='url(#eGlow)' stroke='#7dd3fc' stroke-width='3'/><path d='M 365 235 Q 405 210 435 245 Q 455 275 415 295 Q 375 305 365 265 Z' fill='#22c55e' fill-opacity='0.88'/><path d='M 465 280 Q 505 265 520 310 Q 500 355 460 335 Z' fill='#16a34a' fill-opacity='0.85'/><ellipse cx='430' cy='180' rx='36' ry='9' fill='#f8fafc' fill-opacity='0.75'/><circle cx='715' cy='215' r='34' fill='#cbd5e1' stroke='#f8fafc' stroke-width='2'/><path d='M 575 265 Q 645 230 680 220' fill='none' stroke='#94a3b8' stroke-width='2.5' stroke-dasharray='6 5'/><rect x='620' y='265' width='195' height='46' rx='10' fill='#0f172a' stroke='#cbd5e1' stroke-width='1.3'/><text x='717' y='286' text-anchor='middle' fill='#f8fafc' font-size='12.5' font-weight='800'>Moon (1 Natural Satellite)</text><text x='717' y='303' text-anchor='middle' fill='#94a3b8' font-size='11'>Creates Ocean Tides</text><rect x='80' y='135' width='200' height='54' rx='12' fill='#0f172a' stroke='#38bdf8' stroke-width='1.4'/><text x='180' y='158' text-anchor='middle' fill='#7dd3fc' font-size='12.5' font-weight='800'>Atmosphere &amp; Ozone</text><text x='180' y='176' text-anchor='middle' fill='#cbd5e1' font-size='11'>Blocks harmful UV &amp; keeps O₂</text><rect x='80' y='370' width='200' height='54' rx='12' fill='#0f172a' stroke='#22c55e' stroke-width='1.4'/><text x='180' y='393' text-anchor='middle' fill='#86efac' font-size='12.5' font-weight='800'>Goldilocks Zone (#3)</text><text x='180' y='411' text-anchor='middle' fill='#cbd5e1' font-size='11'>71% Liquid Water Oceans</text>",
+        },
+        scene3d: {
+          type: "scene3d",
+          theme: "space",
+          title: "Earth + Atmosphere + Moon",
+          objects: [
+            { id: "earth", shape: "sphere", position: [0, 0, 0], radius: 1.05, color: "#0284c7", texture: "earth", spin: 0.55, label: "Earth (71% Water)" },
+            { id: "atmo", shape: "sphere", position: [0, 0, 0], radius: 1.24, color: "#7dd3fc", texture: "glass" },
+            { id: "moon", shape: "sphere", position: [2.35, 0.25, 0], radius: 0.28, color: "#cbd5e1", orbitRadius: 2.35, orbitSpeed: 0.85, label: "Moon" },
+          ],
+        },
       },
       say: {
-        hi: "पृथ्वी का सूरज के चारों ओर एक चक्कर 1 साल होता है। अपने अक्ष पर घूमने से दिन और रात बनते हैं।",
-        roman: "Prithvi ka Suraj ke charon or ek chakkar 1 saal hota hai. Apne aksh par ghoomne se din aur raat bante hain.",
-        en: "One trip around the Sun takes 1 year. Spinning on its axis gives us day and night.",
+        hi: "हमारी पृथ्वी तीसरे नंबर पर 'Goldilocks Zone' में है — न ज़्यादा गर्म, न ज़्यादा ठंडी, इसलिए यहाँ तरल पानी, ऑक्सीजन भरी हवा और जीवन है। पृथ्वी का इकलौता प्राकृतिक उपग्रह चाँद समुद्र में ज्वार-भाटा यानी tides लाता है।",
+        roman: "Hamari Earth teesre number par 'Goldilocks Zone' mein hai — na zyada garam, na zyada thandi — isliye yahan liquid water, oxygen aur life hai. Earth ka natural satellite Moon oceans mein tides laata hai.",
+        en: "Earth sits in the third spot inside the Sun's 'Goldilocks Zone' — neither too hot nor too frozen — allowing liquid oceans and oxygen-rich air to support life. Its single Moon pulls on Earth's oceans to create daily tides.",
+      },
+    },
+    {
+      id: "solar-step-6",
+      visual: {
+        type: "bundle",
+        diagram2d: {
+          type: "diagram2d",
+          theme: "space",
+          title: "6. Rotation (Day/Night) & Revolution (1 Year)",
+          subtitle: "24-hour spin gives Day & Night; 365-day tilted orbit gives Seasons",
+          svg: "<defs><marker id='orbA' markerWidth='10' markerHeight='10' refX='8' refY='5' orient='auto'><path d='M1 1 L9 5 L1 9 Z' fill='#fbbf24'/></marker></defs><circle cx='215' cy='285' r='82' fill='#0284c7' stroke='#7dd3fc' stroke-width='2.5'/><path d='M 215 203 A 82 82 0 0 1 215 367 Z' fill='#0f172a' fill-opacity='0.78'/><line x1='180' y1='175' x2='250' y2='395' stroke='#fde047' stroke-width='2.5' stroke-dasharray='5 4'/><text x='172' y='288' text-anchor='middle' fill='#fef08a' font-size='14' font-weight='800'>DAY</text><text x='256' y='288' text-anchor='middle' fill='#94a3b8' font-size='14' font-weight='800'>NIGHT</text><text x='215' y='430' text-anchor='middle' fill='#f8fafc' font-size='13' font-weight='800'>Spin on 23.5° Axis = 24 Hours</text><ellipse cx='670' cy='285' rx='185' ry='105' fill='none' stroke='#38bdf8' stroke-width='2' stroke-dasharray='7 5'/><circle class='bks-lit-pulse' cx='670' cy='285' r='36' fill='#fbbf24' stroke='#fef08a' stroke-width='2'/><text x='670' y='290' text-anchor='middle' fill='#451a03' font-size='12' font-weight='800'>Sun</text><circle cx='485' cy='285' r='16' fill='#38bdf8'/><circle cx='855' cy='285' r='16' fill='#38bdf8'/><circle cx='670' cy='180' r='16' fill='#38bdf8'/><circle cx='670' cy='390' r='16' fill='#38bdf8'/><path class='bks-diagram-flow' d='M 695 182 Q 830 195 852 260' fill='none' stroke='#fbbf24' stroke-width='3' stroke-dasharray='8 5' marker-end='url(#orbA)'/><text x='670' y='430' text-anchor='middle' fill='#7dd3fc' font-size='13' font-weight='800'>1 Full Orbit = 365 Days (Seasons)</text>",
+        },
+        scene3d: FULL_SOLAR_ORBIT_3D("Full 8-Planet Orbiting System"),
+      },
+      say: {
+        hi: "पृथ्वी का अपनी धुरी पर 24 घंटे में घूमना दिन और रात बनाता है, जबकि 23.5° झुकाव के साथ सूरज की 365 दिन की परिक्रमा से मौसम बदलते हैं। हर ग्रह की सूरज से दूरी के हिसाब से उसका साल अलग लंबाई का होता है।",
+        roman: "Earth ka apni axis par 24 hours mein ghoomna din aur raat banata hai, jabki 23.5° tilt ke saath Suraj ke charon taraf 365 din ki orbit se seasons badalte hain!",
+        en: "Earth spins once every 24 hours to create day and night, and takes 365 days on a 23.5-degree tilted orbit around the Sun to give us changing seasons. Planets farther from the Sun take many Earth years to finish one orbit.",
       },
     },
   ],

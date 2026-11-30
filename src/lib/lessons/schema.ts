@@ -483,7 +483,7 @@ export function hasHinglishLeak(text: string): boolean {
 
 function countSentences(text: string): number {
   const parts = text
-    .split(/[।.?!]+/)
+    .split(/[।?!]+|\.(?!\d)/)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   return parts.length;
