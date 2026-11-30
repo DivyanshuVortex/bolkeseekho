@@ -5,6 +5,13 @@ import type { Lang, Question } from "@/lib/types";
 export type Effect =
   | { type: "CANCEL_ALL" }
   | { type: "SAVE_LANG"; lang: Lang }
+  | {
+      type: "RECORD_PROGRESS";
+      topicLabel: string;
+      topicId?: string;
+      quickCheckScore?: number;
+    }
+  | { type: "HIGHLIGHT_PARTS"; ids: string[] }
   | { type: "TRY_AUTOPLAY"; text: string; lang: Lang }
   | {
       type: "SPEAK";
@@ -14,6 +21,8 @@ export type Effect =
       rate?: number;
       /** When true, also run barge-in listener while speaking (Phase 6 full-duplex). */
       allowBargeIn?: boolean;
+      /** Scene3D object IDs to highlight for each spoken sentence chunk. */
+      focusList?: string[][];
     }
   | {
       type: "LISTEN";
@@ -24,7 +33,13 @@ export type Effect =
     }
   | { type: "START_TIMER"; ms: number }
   | { type: "FETCH_UNDERSTAND"; utterance: string; lang: Lang }
-  | { type: "FETCH_LESSON"; topicId?: string; topicLabel: string; lang: Lang }
+  | {
+      type: "FETCH_LESSON";
+      topicId?: string;
+      topicLabel: string;
+      lang: Lang;
+      avoid?: string[];
+    }
   | {
       type: "FETCH_JUDGE";
       lessonId: string;
@@ -40,4 +55,3 @@ export type Effect =
       lang: Lang;
       history: Array<{ role: "user" | "assistant"; text: string }>;
     };
-

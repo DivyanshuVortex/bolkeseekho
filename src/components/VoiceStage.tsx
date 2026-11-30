@@ -16,7 +16,7 @@ import { PermissionHelp } from "@/components/PermissionHelp";
 import { TextFallback } from "@/components/TextFallback";
 import { DebugDrawer } from "@/components/DebugDrawer";
 import type { MachineEvent, MachinePhase, MachineState } from "@/lib/machine/reducer";
-import type { VisualSpec } from "@/lib/types";
+import type { VisualPatch, VisualSpec } from "@/lib/types";
 
 export interface VoiceStageProps {
   state: MachineState;
@@ -62,7 +62,9 @@ function getMicState(phase: MachinePhase): MicVisualState {
   }
 }
 
-function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string } | null {
+function getActiveVisual(
+  state: MachineState
+): { spec: VisualSpec; key: string; patch?: VisualPatch } | null {
   const { phase, context: ctx } = state;
   if (ctx.customVisual) {
     return { spec: ctx.customVisual, key: `ask-${ctx.qaHistory.length}` };
@@ -80,7 +82,14 @@ function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string }
     phase === "ASK_SPEAK"
   ) {
     const step = lesson.steps[ctx.stepIndex];
-    if (step) return { spec: step.visual, key: step.id };
+    const spec = step?.visual ?? lesson.baseVisual;
+    if (step && spec) {
+      return {
+        spec,
+        key: step.visual ? step.id : `${lesson.id}-base`,
+        patch: step.visualPatch,
+      };
+    }
   }
 
   if (
@@ -106,7 +115,14 @@ function getActiveVisual(state: MachineState): { spec: VisualSpec; key: string }
       if (rt) return { spec: rt.visual, key: `reteach-${ctx.reteachCount - 1}` };
     }
     const lastStep = lesson.steps[lesson.steps.length - 1];
-    if (lastStep) return { spec: lastStep.visual, key: `q-${lastStep.id}` };
+    const lastSpec = lastStep?.visual ?? lesson.baseVisual;
+    if (lastStep && lastSpec) {
+      return {
+        spec: lastSpec,
+        key: lastStep.visual ? `q-${lastStep.id}` : `${lesson.id}-base-q`,
+        patch: lastStep.visualPatch,
+      };
+    }
   }
 
   return null;
@@ -178,9 +194,32 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
 
   const totalSteps = ctx.lesson?.steps.length ?? 0;
   const activeStep = ctx.lesson?.steps[ctx.stepIndex];
+  const stepControl = activeStep?.control;
+  const controlKey = `${ctx.lesson?.id ?? "none"}-${ctx.stepIndex}`;
+  const defaultCtrlVal = stepControl
+    ? stepControl.kind === "toggle"
+      ? (stepControl.defaultOn ?? true)
+        ? 1
+        : 0
+      : stepControl.default ?? ((stepControl.min ?? 0) + (stepControl.max ?? 100)) / 2
+    : 1;
+  const [controlState, setControlState] = useState<{ key: string; value: number }>({
+    key: controlKey,
+    value: defaultCtrlVal,
+  });
+  const controlValue =
+    controlState.key === controlKey ? controlState.value : defaultCtrlVal;
+  const setControlValue = (v: number) =>
+    setControlState({ key: controlKey, value: v });
+
   const showStepProgress =
     totalSteps > 0 &&
     (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED");
+  const showQuickCheck =
+    Boolean(activeStep?.quickCheck) &&
+    (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED");
+  const qcResult =
+    ctx.quickCheckResult?.stepIndex === ctx.stepIndex ? ctx.quickCheckResult : undefined;
 
   const handleCrossQuestionSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +277,39 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           >
             BolKeSeekho
           </span>
+
+          {ctx.topicsExploredCount >= 1 && (
+            <span
+              title={
+                lang === "en"
+                  ? `${ctx.topicsExploredCount} topics explored`
+                  : `${ctx.topicsExploredCount} topics seekhe`
+              }
+              style={{
+                fontSize: "0.74rem",
+                fontWeight: 700,
+                padding: "0.2rem 0.55rem",
+                borderRadius: "999px",
+                background:
+                  ctx.topicsExploredCount >= 5
+                    ? "rgba(245, 158, 11, 0.22)"
+                    : "rgba(30, 41, 59, 0.85)",
+                border: `1px solid ${
+                  ctx.topicsExploredCount >= 5
+                    ? "rgba(245, 158, 11, 0.65)"
+                    : "rgba(148, 163, 184, 0.25)"
+                }`,
+                color: ctx.topicsExploredCount >= 5 ? "#fde68a" : "#cbd5e1",
+              }}
+            >
+              🔥 {ctx.topicsExploredCount}{" "}
+              {lang === "en"
+                ? ctx.topicsExploredCount === 1
+                  ? "topic"
+                  : "topics"
+                : "topics"}
+            </span>
+          )}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -461,29 +533,195 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               </div>
             </div>
           ) : activeVisual ? (
-            renderMode === "3d" ? (
-              <div style={{ width: "100%", height: "100%", position: "relative" }}>
-                <ThreeSceneLazy
-                  spec={activeVisual.spec}
-                  onFallback={handleWebglFallback}
-                  onSelectLabel={handleSelectVisualLabel}
-                />
-                <span
+            <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "0.45rem", position: "relative" }}>
+              <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+                {renderMode === "3d" ? (
+                  <>
+                    <ThreeSceneLazy
+                      spec={activeVisual.spec}
+                      onFallback={handleWebglFallback}
+                      onSelectLabel={handleSelectVisualLabel}
+                      highlightIds={ctx.highlightedIds}
+                      visualPatch={activeVisual.patch}
+                      control={stepControl}
+                      controlValue={controlValue}
+                    />
+                    <span
+                      style={{
+                        position: "absolute",
+                        bottom: "0.25rem",
+                        right: "0.5rem",
+                        fontSize: "0.72rem",
+                        color: "#94a3b8",
+                        pointerEvents: "none",
+                      }}
+                    >
+                      {ui.dragHint3d}
+                    </span>
+                    {activeVisual.patch?.badge && (
+                      <span
+                        style={{
+                          position: "absolute",
+                          bottom: "0.35rem",
+                          left: "0.6rem",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          color: "#fef08a",
+                          background: "rgba(15, 23, 42, 0.88)",
+                          border: "1px solid rgba(245, 158, 11, 0.65)",
+                          borderRadius: "999px",
+                          padding: "0.2rem 0.65rem",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        {activeVisual.patch.badge}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  renderVisual(
+                    activeVisual.spec,
+                    activeVisual.key,
+                    handleSelectVisualLabel,
+                    activeVisual.patch
+                  )
+                )}
+              </div>
+
+              {/* Interactive Micro-Simulation Control (Slider or Toggle) */}
+              {stepControl && (
+                <div
+                  className="bks-control-pulse"
                   style={{
-                    position: "absolute",
-                    bottom: "0.25rem",
-                    right: "0.5rem",
-                    fontSize: "0.72rem",
-                    color: "#94a3b8",
-                    pointerEvents: "none",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "0.75rem",
+                    padding: "0.45rem 0.8rem",
+                    borderRadius: "0.8rem",
+                    background: "rgba(15, 23, 42, 0.9)",
+                    border: "1px solid rgba(56, 189, 248, 0.45)",
+                    flexShrink: 0,
                   }}
                 >
-                  {ui.dragHint3d}
-                </span>
-              </div>
-            ) : (
-              renderVisual(activeVisual.spec, activeVisual.key, handleSelectVisualLabel)
-            )
+                  <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "#e0f2fe" }}>
+                    🎛️ {showLine(stepControl.label, lang)}
+                  </span>
+                  {stepControl.kind === "slider" ? (
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flex: 1, maxWidth: "280px" }}>
+                      <input
+                        type="range"
+                        aria-label={showLine(stepControl.label, lang)}
+                        min={stepControl.min ?? 0}
+                        max={stepControl.max ?? 100}
+                        step={((stepControl.max ?? 100) - (stepControl.min ?? 0)) <= 10 ? 0.5 : 1}
+                        value={controlValue}
+                        onChange={(e) => setControlValue(Number(e.target.value))}
+                        style={{ flex: 1, accentColor: "#38bdf8", cursor: "pointer" }}
+                      />
+                      <span style={{ fontSize: "0.8rem", fontWeight: 800, color: "#7dd3fc", minWidth: "3.4rem", textAlign: "right" }}>
+                        {controlValue}
+                        {stepControl.unit ? ` ${stepControl.unit}` : ""}
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setControlValue(controlValue > 0.5 ? 0 : 1)}
+                      style={{
+                        padding: "0.35rem 0.9rem",
+                        borderRadius: "999px",
+                        border: `1.5px solid ${controlValue > 0.5 ? "#10b981" : "#64748b"}`,
+                        background: controlValue > 0.5 ? "rgba(16, 185, 129, 0.25)" : "rgba(30, 41, 59, 0.9)",
+                        color: controlValue > 0.5 ? "#6ee7b7" : "#cbd5e1",
+                        fontSize: "0.8rem",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                        touchAction: "manipulation",
+                      }}
+                    >
+                      {controlValue > 0.5
+                        ? stepControl.onLabel
+                          ? showLine(stepControl.onLabel, lang)
+                          : "ON"
+                        : stepControl.offLabel
+                          ? showLine(stepControl.offLabel, lang)
+                          : "OFF"}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* QuickCheck 3-Choice Per-Step Recall */}
+              {showQuickCheck && activeStep?.quickCheck && (
+                <div
+                  style={{
+                    background: "rgba(15, 23, 42, 0.92)",
+                    border: "1px solid rgba(245, 158, 11, 0.5)",
+                    borderRadius: "0.85rem",
+                    padding: "0.55rem 0.75rem",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.45rem",
+                    flexShrink: 0,
+                  }}
+                >
+                  <div style={{ fontSize: "0.84rem", fontWeight: 800, color: "#fef3c7" }}>
+                    ⚡ {showLine(activeStep.quickCheck.prompt, lang)}
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                      gap: "0.4rem",
+                    }}
+                  >
+                    {activeStep.quickCheck.choices.map((ch, idx) => {
+                      const cIdx = idx as 0 | 1 | 2;
+                      const isChosen = qcResult?.chosenIndex === cIdx;
+                      const isRightAnswer = activeStep.quickCheck!.correctIndex === cIdx;
+                      const showRightHighlight = Boolean(qcResult) && isRightAnswer;
+                      return (
+                        <button
+                          key={cIdx}
+                          type="button"
+                          onClick={() =>
+                            dispatch({ type: "QUICK_CHECK_ANSWER", choiceIndex: cIdx })
+                          }
+                          style={{
+                            padding: "0.42rem 0.5rem",
+                            borderRadius: "0.65rem",
+                            border: `1.5px solid ${
+                              showRightHighlight
+                                ? "#10b981"
+                                : isChosen
+                                  ? "#f59e0b"
+                                  : "rgba(148, 163, 184, 0.35)"
+                            }`,
+                            background: showRightHighlight
+                              ? "rgba(16, 185, 129, 0.25)"
+                              : isChosen
+                                ? "rgba(245, 158, 11, 0.22)"
+                                : "rgba(30, 41, 59, 0.85)",
+                            color: "#f8fafc",
+                            fontSize: "0.78rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            textAlign: "left",
+                            touchAction: "manipulation",
+                          }}
+                        >
+                          <span style={{ color: "#fbbf24", marginRight: "0.3rem" }}>
+                            {idx + 1}.
+                          </span>
+                          {showLine(ch, lang)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <div
               style={{

@@ -49,6 +49,7 @@ const ORDINAL_DENOMINATORS: Record<string, number> = {
 
 const WORD_FRACTIONS: Array<{ phrases: string[]; num: number; den: number }> = [
   { phrases: ["three fourth", "three fourths", "three quarters", "paun", "pauna", "पौन", "तीन चौथाई"], num: 3, den: 4 },
+  { phrases: ["two thirds", "two third", "do tihai", "दो तिहाई"], num: 2, den: 3 },
   { phrases: ["ek chauthai", "chauthai", "chautha hissa", "one fourth", "a fourth", "quarter", "चौथाई", "एक चौथाई"], num: 1, den: 4 },
   { phrases: ["ek tihai", "tihai", "one third", "a third", "तिहाई", "एक तिहाई"], num: 1, den: 3 },
   { phrases: ["aadha", "adha", "half", "one half", "a half", "आधा"], num: 1, den: 2 },
@@ -56,13 +57,15 @@ const WORD_FRACTIONS: Array<{ phrases: string[]; num: number; den: number }> = [
   { phrases: ["three twelfths", "three twelfth"], num: 3, den: 12 },
 ];
 
-/** Convert a single numeric/word token to a number, or null. */
+/** Convert a single numeric/word token (including Devanagari digits) to a number, or null. */
 export function parseNumberToken(token: string): number | null {
-  if (/^\d+$/.test(token)) {
-    return Number(token);
+  const clean = normalizeKeepSlash(token);
+  if (!clean) return null;
+  if (/^\d+$/.test(clean)) {
+    return Number(clean);
   }
-  if (token in SINGLE_WORDS) {
-    return SINGLE_WORDS[token]!;
+  if (clean in SINGLE_WORDS) {
+    return SINGLE_WORDS[clean]!;
   }
   return null;
 }
@@ -71,7 +74,9 @@ export function parseNumberToken(token: string): number | null {
  * Parse candidate numbers and fractions from a spoken Hindi/Hinglish/English answer.
  */
 export function parseNumbersAndFractions(utterance: string): ParsedValues {
-  const norm = normalizeKeepSlash(utterance);
+  const rawNorm = normalizeKeepSlash(utterance);
+  // Separate glued Hindi fraction words like "3बटे8" -> "3 बटे 8"
+  const norm = rawNorm.replace(/(\d)(बटे|बटा|बट्टा)(\d)/g, "$1 $2 $3");
   const fractions: ParsedFraction[] = [];
   const numbers: number[] = [];
 
@@ -123,9 +128,9 @@ export function parseNumbersAndFractions(utterance: string): ParsedValues {
     }
   }
 
-  // 3. "<num> (by|upon|over|out of|bata|batta|bate|बटा|बटे) <den>"
+  // 3. "<num> (by|upon|over|out of|bata|batta|bate|बटा|बटे|बट्टा) <den>"
   const FRAC_PREPOSITIONS = new Set([
-    "by", "upon", "over", "bata", "batta", "bate", "बटा", "बटे",
+    "by", "upon", "over", "bata", "batta", "bate", "बटा", "बटे", "बट्टा",
   ]);
 
   for (let i = 0; i < collapsedTokens.length; i++) {

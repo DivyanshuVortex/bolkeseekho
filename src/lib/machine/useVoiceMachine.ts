@@ -2,7 +2,7 @@
 // machine/useVoiceMachine.ts — connects pure voiceReducer + effect runner to React & browser adapters
 
 import { useEffect, useReducer, useRef, useCallback } from "react";
-import { loadLang, saveLang } from "@/lib/storage";
+import { loadLang, loadProgress, recordTopicProgress, saveLang } from "@/lib/storage";
 import { detectCapabilities } from "@/lib/voice/support";
 import {
   cancel as cancelTts,
@@ -10,6 +10,7 @@ import {
   setTtsLang,
   setTtsMode,
   speak,
+  splitSentences,
   tryAutoplay,
 } from "@/lib/voice/tts";
 import { listen, startBargeIn } from "@/lib/voice/stt";
@@ -51,7 +52,8 @@ export function useVoiceMachine() {
       event.type === "CHOICE_NEW_TOPIC" ||
       event.type === "GO_SLOWER" ||
       event.type === "TEXT_SUBMIT" ||
-      event.type === "RETRY_MIC"
+      event.type === "RETRY_MIC" ||
+      event.type === "QUICK_CHECK_ANSWER"
     ) {
       notifyUserGesture();
     }
@@ -88,6 +90,14 @@ export function useVoiceMachine() {
         savedLang,
         aiEnabled: healthRes?.ai === true,
       });
+
+      const progress = loadProgress();
+      if (progress.topicsExplored.length > 0) {
+        rawDispatch({
+          type: "PROGRESS_UPDATED",
+          topicsCount: progress.topicsExplored.length,
+        });
+      }
     })();
 
     return () => {
@@ -111,6 +121,28 @@ export function useVoiceMachine() {
         case "SAVE_LANG": {
           saveLang(eff.lang);
           setTtsLang(eff.lang);
+          break;
+        }
+
+        case "RECORD_PROGRESS": {
+          const updated = recordTopicProgress({
+            topicLabel: eff.topicLabel,
+            topicId: eff.topicId,
+            quickCheckScore: eff.quickCheckScore,
+          });
+          if (active) {
+            rawDispatch({
+              type: "PROGRESS_UPDATED",
+              topicsCount: updated.topicsExplored.length,
+            });
+          }
+          break;
+        }
+
+        case "HIGHLIGHT_PARTS": {
+          if (active) {
+            rawDispatch({ type: "HIGHLIGHT_PARTS", ids: eff.ids });
+          }
           break;
         }
 
@@ -227,7 +259,24 @@ export function useVoiceMachine() {
           cleanupRef.current.push(() => cancelTts());
 
           try {
-            await speak(eff.speechText, { rate: eff.rate });
+            const displayChunks = splitSentences(eff.text);
+            await speak(eff.speechText, {
+              rate: eff.rate,
+              onChunkStart: (chunkIdx) => {
+                if (!active || bargedIn) return;
+                if (displayChunks.length > 1) {
+                  const chunkText =
+                    displayChunks[Math.min(chunkIdx, displayChunks.length - 1)];
+                  if (chunkText) {
+                    rawDispatch({ type: "CAPTION_UPDATE", text: chunkText });
+                  }
+                }
+                if (eff.focusList && eff.focusList.length > 0) {
+                  const ids = eff.focusList[chunkIdx] ?? [];
+                  rawDispatch({ type: "HIGHLIGHT_PARTS", ids });
+                }
+              },
+            });
           } catch {
             // Treat TTS errors gracefully so the flow never hangs
           }
@@ -338,6 +387,7 @@ export function useVoiceMachine() {
                 topicId: eff.topicId,
                 topicLabel: eff.topicLabel,
                 lang: eff.lang,
+                avoid: eff.avoid,
               }),
             });
             if (!resp.ok) throw new Error(String(resp.status));

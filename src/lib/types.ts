@@ -154,6 +154,59 @@ export type Diagram2DElement =
       animate?: DiagramAnim;
     };
 
+export interface Diagram2DLayoutNode {
+  id: string;
+  label: string;
+  color?: string;
+  icon?: string;
+}
+
+export interface Diagram2DLayoutEdge {
+  from: string;
+  to: string;
+  label?: string;
+  dashed?: boolean;
+}
+
+export interface Diagram2DLayerItem {
+  id: string;
+  label: string;
+  value?: string;
+  color: string;
+}
+
+export interface Diagram2DCompareSide {
+  title: string;
+  color: string;
+  points: string[];
+}
+
+export type Diagram2DLayoutElement =
+  | {
+      kind: "cycle";
+      nodes: Diagram2DLayoutNode[];
+      activeId?: string;
+    }
+  | {
+      kind: "layers";
+      variant?: "concentric" | "stacked";
+      layers: Diagram2DLayerItem[];
+      activeId?: string;
+    }
+  | {
+      kind: "flow";
+      direction?: "lr" | "tb";
+      nodes: Diagram2DLayoutNode[];
+      edges?: Diagram2DLayoutEdge[];
+      activeId?: string;
+    }
+  | {
+      kind: "compare";
+      left: Diagram2DCompareSide;
+      right: Diagram2DCompareSide;
+      shared?: string[];
+    };
+
 export interface Diagram2DSpec {
   type: "diagram2d";
   theme?: DiagramTheme;
@@ -162,6 +215,8 @@ export interface Diagram2DSpec {
   /** Optional sanitized custom vector SVG markup inside 960x540 space. */
   svg?: string;
   elements?: Diagram2DElement[];
+  /** Optional semantic auto-layout macro (takes precedence over elements[] when set). */
+  layout?: Diagram2DLayoutElement;
 }
 
 export type Scene3DTexture =
@@ -176,12 +231,28 @@ export type Scene3DTexture =
 
 export interface Scene3DObject {
   id: string;
-  shape: "sphere" | "box" | "cylinder" | "cone" | "torus" | "plane" | "wedge" | "tube";
+  shape:
+    | "sphere"
+    | "box"
+    | "cylinder"
+    | "cone"
+    | "torus"
+    | "plane"
+    | "wedge"
+    | "tube"
+    | "wave"
+    | "helix"
+    | "grid";
   position: [number, number, number];
   rotation?: [number, number, number];
   radius?: number;
   scale?: [number, number, number];
   points?: Array<[number, number, number]>;
+  amplitude?: number;
+  frequency?: number;
+  turns?: number;
+  gridW?: number;
+  gridH?: number;
   color: string;
   texture?: Scene3DTexture;
   ringColor?: string;
@@ -228,14 +299,52 @@ export type VisualSpec = Diagram2DSpec | Scene3DSpec | VisualBundleSpec;
 // Lesson
 // ---------------------------------------------------------------------------
 
+export interface QuickCheck {
+  prompt: Line;
+  choices: [Line, Line, Line];
+  correctIndex: 0 | 1 | 2;
+  feedback: Line;
+}
+
+export interface VisualPatch {
+  focusIds?: string[];
+  dimOthers?: boolean;
+  cameraHint?: [number, number, number];
+  badge?: string;
+  layoutActiveId?: string;
+}
+
+export interface StepControl {
+  kind: "slider" | "toggle";
+  label: Line;
+  min?: number;
+  max?: number;
+  default?: number;
+  unit?: string;
+  onLabel?: Line;
+  offLabel?: Line;
+  defaultOn?: boolean;
+  bind: {
+    targetId: string;
+    property: "rate" | "opacity" | "spin" | "size" | "active";
+  };
+}
+
 export interface LessonStep {
   id: string;
-  visual: VisualSpec;
+  visual?: VisualSpec;
+  visualPatch?: VisualPatch;
   say: Line;
   /** 4-5 concise key facts for deep detail & tap-to-question exploration. */
   facts?: Line[];
   /** Suggested cross-question chips for this step. */
   suggestedQuestions?: Line[];
+  /** Lightweight per-step 3-choice check-in. */
+  quickCheck?: QuickCheck;
+  /** Scene3D object IDs to highlight per sentence during narration. */
+  focusPerSentence?: string[][];
+  /** Optional single-control interactive micro-simulation. */
+  control?: StepControl;
 }
 
 export type Expected =
@@ -266,7 +375,9 @@ export interface Lesson {
   id: string;
   topicId: string;
   title: Line;
-  steps: LessonStep[]; // 4 or 5 steps
+  /** Shared visual reused across steps when steps supply visualPatch. */
+  baseVisual?: VisualSpec;
+  steps: LessonStep[]; // 3 to 6 steps
   question?: Question;
   reteach?: [Reteach, Reteach];
   source: "library" | "ai";

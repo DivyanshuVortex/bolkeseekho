@@ -24,6 +24,7 @@ export async function generateJson(opts: {
   system: string;
   user: string;
   timeoutMs?: number;
+  responseSchema?: Record<string, unknown>;
 }): Promise<unknown> {
   const config = readProviderConfig();
   const raw = await callProvider({
@@ -31,6 +32,7 @@ export async function generateJson(opts: {
     system: opts.system,
     user: opts.user,
     timeoutMs: opts.timeoutMs ?? 30000,
+    responseSchema: opts.responseSchema,
   });
 
   const clean = stripCodeFences(raw);

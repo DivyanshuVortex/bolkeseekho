@@ -49,6 +49,7 @@ export async function callProvider(opts: {
   system: string;
   user: string;
   timeoutMs: number;
+  responseSchema?: Record<string, unknown>;
 }): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
@@ -58,6 +59,14 @@ export async function callProvider(opts: {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         opts.config.model
       )}:generateContent`;
+
+      const generationConfig: Record<string, unknown> = {
+        responseMimeType: "application/json",
+        maxOutputTokens: 8192,
+      };
+      if (opts.responseSchema) {
+        generationConfig.responseSchema = opts.responseSchema;
+      }
 
       const resp = await fetch(url, {
         method: "POST",
@@ -69,10 +78,7 @@ export async function callProvider(opts: {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: opts.system }] },
           contents: [{ role: "user", parts: [{ text: opts.user }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            maxOutputTokens: 8192,
-          },
+          generationConfig,
         }),
       });
 

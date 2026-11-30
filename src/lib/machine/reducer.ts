@@ -15,6 +15,7 @@ import {
 import { fmt, getPack, rotate, sayLine, showLine } from "@/lib/i18n";
 import { getLessonByTopicId, getTopicById, TOPICS } from "@/lib/lessons";
 import { evaluate } from "@/lib/answers/evaluate";
+import { parseNumbersAndFractions } from "@/lib/answers/numbers";
 import { detectMix } from "@/lib/nlu/detectMix";
 import {
   detectCommand,
@@ -112,6 +113,12 @@ export interface MachineContext {
   hintUsed: boolean;
   usingHarderQuestion: boolean;
   slowerMode: boolean;
+  slowerModeRate: number;
+  highlightedIds: string[];
+  quickCheckResult?: { stepIndex: number; chosenIndex: number; correct: boolean };
+  quickCheckStats: { correct: number; total: number };
+  topicHistory: string[];
+  topicsExploredCount: number;
   interruptMode: "full-duplex" | "command-window";
   bargeInErrors: number;
   flippedLocale: boolean;
@@ -189,7 +196,11 @@ export type MachineEvent =
   | { type: "BARGE_IN"; transcript: string }
   | { type: "BARGE_IN_ERROR" }
   | { type: "DEBUG_TOGGLE_INTERRUPT" }
-  | { type: "DEBUG_TOGGLE_OFFLINE" };
+  | { type: "DEBUG_TOGGLE_OFFLINE" }
+  | { type: "HIGHLIGHT_PARTS"; ids: string[] }
+  | { type: "CAPTION_UPDATE"; text: string }
+  | { type: "QUICK_CHECK_ANSWER"; choiceIndex: 0 | 1 | 2 }
+  | { type: "PROGRESS_UPDATED"; topicsCount: number };
 
 // ---------------------------------------------------------------------------
 // Initial State
@@ -222,6 +233,11 @@ export function createInitialState(): MachineState {
       hintUsed: false,
       usingHarderQuestion: false,
       slowerMode: false,
+      slowerModeRate: TTS_RATE,
+      highlightedIds: [],
+      quickCheckStats: { correct: 0, total: 0 },
+      topicHistory: [],
+      topicsExploredCount: 0,
       interruptMode: "full-duplex",
       bargeInErrors: 0,
       flippedLocale: false,
@@ -260,16 +276,24 @@ function next(
 function speakEffect(
   line: Line,
   lang: Lang,
-  slowerMode = false,
-  allowBargeIn = false
+  slowerModeOrRate: boolean | number = false,
+  allowBargeIn = false,
+  focusList?: string[][]
 ): Effect {
+  const rate =
+    typeof slowerModeOrRate === "number"
+      ? slowerModeOrRate
+      : slowerModeOrRate
+        ? 0.72
+        : TTS_RATE;
   return {
     type: "SPEAK",
     text: showLine(line, lang),
     speechText: sayLine(line, lang),
     lang,
-    rate: slowerMode ? 0.72 : TTS_RATE,
+    rate,
     allowBargeIn,
+    focusList,
   };
 }
 
@@ -277,16 +301,24 @@ function speakTextEffect(
   text: string,
   speechText: string,
   lang: Lang,
-  slowerMode = false,
-  allowBargeIn = false
+  slowerModeOrRate: boolean | number = false,
+  allowBargeIn = false,
+  focusList?: string[][]
 ): Effect {
+  const rate =
+    typeof slowerModeOrRate === "number"
+      ? slowerModeOrRate
+      : slowerModeOrRate
+        ? 0.72
+        : TTS_RATE;
   return {
     type: "SPEAK",
     text,
     speechText,
     lang,
-    rate: slowerMode ? 0.72 : TTS_RATE,
+    rate,
     allowBargeIn,
+    focusList,
   };
 }
 
@@ -446,7 +478,7 @@ function enterGreeting(state: MachineState, langOverride?: Lang): MachineState {
       confirmUnclearCount: 0,
       showAiKeyNote: false,
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerModeRate)]
   );
 }
 
@@ -481,7 +513,7 @@ function enterTopicGrid(state: MachineState, showAiKeyNote = false): MachineStat
     },
     [
       { type: "CANCEL_ALL" },
-      speakEffect(line, lang, state.context.slowerMode),
+      speakEffect(line, lang, state.context.slowerModeRate),
     ]
   );
 }
@@ -508,7 +540,7 @@ function enterConfirmSpeak(
       caption: text,
       confirmUnclearCount: 0,
     },
-    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerModeRate)]
   );
 }
 
@@ -541,8 +573,14 @@ function enterBuild(
       },
       [
         { type: "CANCEL_ALL" },
-        speakEffect(pack.buildingLesson, lang, state.context.slowerMode),
-        { type: "FETCH_LESSON", topicId, topicLabel: label, lang },
+        speakEffect(pack.buildingLesson, lang, state.context.slowerModeRate),
+        {
+          type: "FETCH_LESSON",
+          topicId,
+          topicLabel: label,
+          lang,
+          avoid: state.context.topicHistory.slice(-3),
+        },
       ]
     );
   }
@@ -557,6 +595,8 @@ function startLesson(state: MachineState, lesson: Lesson): MachineState {
     return enterTopicGrid(state, false);
   }
   const lang = state.context.activeLang;
+  const initialHighlight =
+    step0.focusPerSentence?.[0] ?? step0.visualPatch?.focusIds ?? [];
   return next(
     state,
     "LESSON_STEP",
@@ -567,6 +607,9 @@ function startLesson(state: MachineState, lesson: Lesson): MachineState {
       reteachLineIndex: 0,
       hintUsed: false,
       usingHarderQuestion: false,
+      highlightedIds: initialHighlight,
+      quickCheckResult: undefined,
+      quickCheckStats: { correct: 0, total: 0 },
       caption: showLine(step0.say, lang),
       interimTranscript: "",
       showAiKeyNote: false,
@@ -576,8 +619,9 @@ function startLesson(state: MachineState, lesson: Lesson): MachineState {
       speakEffect(
         step0.say,
         lang,
-        state.context.slowerMode,
-        state.context.interruptMode === "full-duplex"
+        state.context.slowerModeRate,
+        state.context.interruptMode === "full-duplex",
+        step0.focusPerSentence
       ),
     ]
   );
@@ -593,6 +637,13 @@ function enterLessonStep(state: MachineState, idx: number): MachineState {
     const pack = getPack(lang);
     const offerText = showLine(pack.offerAfterCorrect, lang);
     const offerSpeech = sayLine(pack.offerAfterCorrect, lang);
+    const titleText = showLine(lesson.title, lang);
+    const nextHistory =
+      titleText && !state.context.topicHistory.includes(titleText)
+        ? [...state.context.topicHistory, titleText].slice(-10)
+        : state.context.topicHistory;
+    const { correct, total } = state.context.quickCheckStats;
+    const quickCheckScore = total > 0 ? Math.round((correct / total) * 100) : undefined;
     return next(
       state,
       "FEEDBACK_CORRECT",
@@ -600,14 +651,22 @@ function enterLessonStep(state: MachineState, idx: number): MachineState {
         caption: offerText,
         interimTranscript: "",
         choiceButtonsProminent: false,
+        highlightedIds: [],
+        topicHistory: nextHistory,
       },
       [
         { type: "CANCEL_ALL" },
+        {
+          type: "RECORD_PROGRESS",
+          topicLabel: titleText,
+          topicId: lesson.topicId,
+          quickCheckScore,
+        },
         speakTextEffect(
           offerText,
           offerSpeech,
           lang,
-          state.context.slowerMode
+          state.context.slowerModeRate
         ),
       ]
     );
@@ -615,6 +674,8 @@ function enterLessonStep(state: MachineState, idx: number): MachineState {
   const safeIdx = Math.max(0, idx);
   const step = lesson.steps[safeIdx]!;
   const lang = state.context.activeLang;
+  const initialHighlight =
+    step.focusPerSentence?.[0] ?? step.visualPatch?.focusIds ?? [];
 
   return next(
     state,
@@ -623,14 +684,20 @@ function enterLessonStep(state: MachineState, idx: number): MachineState {
       stepIndex: safeIdx,
       caption: showLine(step.say, lang),
       interimTranscript: "",
+      highlightedIds: initialHighlight,
+      quickCheckResult:
+        state.context.quickCheckResult?.stepIndex === safeIdx
+          ? state.context.quickCheckResult
+          : undefined,
     },
     [
       { type: "CANCEL_ALL" },
       speakEffect(
         step.say,
         lang,
-        state.context.slowerMode,
-        state.context.interruptMode === "full-duplex"
+        state.context.slowerModeRate,
+        state.context.interruptMode === "full-duplex",
+        step.focusPerSentence
       ),
     ]
   );
@@ -648,7 +715,7 @@ function enterQuestionSpeak(state: MachineState): MachineState {
       caption: showLine(q.ask, lang),
       interimTranscript: "",
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(q.ask, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
+    [{ type: "CANCEL_ALL" }, speakEffect(q.ask, lang, state.context.slowerModeRate, state.context.interruptMode === "full-duplex")]
   );
 }
 
@@ -690,7 +757,7 @@ function enterReteach(state: MachineState): MachineState {
       retryCounter: state.context.retryCounter + 1,
       caption: showLine(line, lang),
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(line, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakEffect(line, lang, state.context.slowerModeRate)]
   );
 }
 
@@ -704,7 +771,7 @@ function enterGracefulExit(state: MachineState): MachineState {
       caption: showLine(pack.gracefulExit, lang),
       interimTranscript: "",
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(pack.gracefulExit, lang, state.context.slowerMode)]
+    [{ type: "CANCEL_ALL" }, speakEffect(pack.gracefulExit, lang, state.context.slowerModeRate)]
   );
 }
 
@@ -731,7 +798,7 @@ function enterFeedbackCorrect(state: MachineState, customFeedback?: string): Mac
         `${praiseText} ${offerText}`,
         `${praiseSpeech} ${offerSpeech}`,
         lang,
-        state.context.slowerMode
+        state.context.slowerModeRate
       ),
     ]
   );
@@ -810,7 +877,7 @@ function handleTopicUtterance(
         lastTranscript: transcript,
         caption: showLine(pack.notHeard, lang),
       },
-      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerMode)]
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerModeRate)]
     );
   }
 
@@ -827,7 +894,7 @@ function handleTopicUtterance(
         steerKind: safety.selfHarm ? "self-harm" : "off-topic",
         caption: showLine(steerLine, lang),
       },
-      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerMode)]
+      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerModeRate)]
     );
   }
 
@@ -911,6 +978,59 @@ export function voiceReducer(
     };
   }
 
+  if (event.type === "HIGHLIGHT_PARTS") {
+    return {
+      ...state,
+      context: { ...ctx, highlightedIds: event.ids },
+    };
+  }
+
+  if (event.type === "CAPTION_UPDATE") {
+    return {
+      ...state,
+      context: { ...ctx, caption: event.text },
+    };
+  }
+
+  if (event.type === "PROGRESS_UPDATED") {
+    return {
+      ...state,
+      context: { ...ctx, topicsExploredCount: event.topicsCount },
+    };
+  }
+
+  if (event.type === "QUICK_CHECK_ANSWER") {
+    const step = ctx.lesson?.steps[ctx.stepIndex];
+    const qc = step?.quickCheck;
+    if (!qc) return state;
+    const correct = qc.correctIndex === event.choiceIndex;
+    const alreadyAnswered = ctx.quickCheckResult?.stepIndex === ctx.stepIndex;
+    const nextStats = alreadyAnswered
+      ? ctx.quickCheckStats
+      : {
+          correct: ctx.quickCheckStats.correct + (correct ? 1 : 0),
+          total: ctx.quickCheckStats.total + 1,
+        };
+    return next(
+      state,
+      "LESSON_STEP",
+      {
+        quickCheckResult: {
+          stepIndex: ctx.stepIndex,
+          chosenIndex: event.choiceIndex,
+          correct,
+        },
+        quickCheckStats: nextStats,
+        caption: showLine(qc.feedback, ctx.activeLang),
+        interimTranscript: "",
+      },
+      [
+        { type: "CANCEL_ALL" },
+        speakEffect(qc.feedback, ctx.activeLang, ctx.slowerModeRate, false),
+      ]
+    );
+  }
+
   if (event.type === "HOME") {
     const pack = getPack(ctx.lang);
     return next(
@@ -933,6 +1053,10 @@ export function voiceReducer(
         hintUsed: false,
         usingHarderQuestion: false,
         slowerMode: false,
+        slowerModeRate: TTS_RATE,
+        highlightedIds: [],
+        quickCheckResult: undefined,
+        quickCheckStats: { correct: 0, total: 0 },
         lastTranscript: "",
         interimTranscript: "",
         showAiKeyNote: false,
@@ -1196,7 +1320,8 @@ export function voiceReducer(
     }
 
     if (event.command === "slower") {
-      const s = next(state, phase, { slowerMode: true }, []);
+      const nextRate = Math.max(0.65, Number((ctx.slowerModeRate - 0.15).toFixed(2)));
+      const s = next(state, phase, { slowerMode: true, slowerModeRate: nextRate }, []);
       if (phase === "LESSON_STEP" || phase === "COMMAND_WINDOW" || phase === "PAUSED") {
         return enterLessonStep(s, ctx.stepIndex);
       }
@@ -1473,7 +1598,7 @@ export function voiceReducer(
             flippedLocale: flipped,
             caption: showLine(pack.notHeard, ctx.activeLang),
           },
-          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerMode)]
+          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerModeRate)]
         );
       }
       if (normalizedEvent.type === "UNDERSTAND_OK") {
@@ -1591,7 +1716,7 @@ export function voiceReducer(
               lastTranscript: transcript,
               caption: showLine(pack.confirmNo, lang),
             },
-            [{ type: "CANCEL_ALL" }, speakEffect(pack.confirmNo, lang, ctx.slowerMode)]
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.confirmNo, lang, ctx.slowerModeRate)]
           );
         }
 
@@ -1607,7 +1732,7 @@ export function voiceReducer(
               lastTranscript: transcript,
               caption: showLine(pack.haaYaNahi, lang),
             },
-            [{ type: "CANCEL_ALL" }, speakEffect(pack.haaYaNahi, lang, ctx.slowerMode)]
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.haaYaNahi, lang, ctx.slowerModeRate)]
           );
         }
         return enterTopicGrid(state);
@@ -1623,7 +1748,7 @@ export function voiceReducer(
               confirmUnclearCount: 1,
               caption: showLine(pack.haaYaNahi, ctx.activeLang),
             },
-            [{ type: "CANCEL_ALL" }, speakEffect(pack.haaYaNahi, ctx.activeLang, ctx.slowerMode)]
+            [{ type: "CANCEL_ALL" }, speakEffect(pack.haaYaNahi, ctx.activeLang, ctx.slowerModeRate)]
           );
         }
         return enterTopicGrid(state);
@@ -1679,12 +1804,16 @@ export function voiceReducer(
 
     case "LESSON_STEP": {
       if (normalizedEvent.type === "SPEECH_END") {
-        if (ctx.interruptMode === "command-window") {
+        const activeStep = ctx.lesson?.steps[ctx.stepIndex];
+        const waitingForQuickCheck = Boolean(
+          activeStep?.quickCheck && ctx.quickCheckResult?.stepIndex !== ctx.stepIndex
+        );
+        if (ctx.interruptMode === "command-window" || waitingForQuickCheck) {
           return next(state, "COMMAND_WINDOW", { interimTranscript: "" }, [
             {
               type: "LISTEN",
               lang: ctx.activeLang,
-              timeoutMs: COMMAND_WINDOW_MS,
+              timeoutMs: waitingForQuickCheck ? ANSWER_SILENCE_MS : COMMAND_WINDOW_MS,
               flippedLocale: ctx.flippedLocale,
               mode: "command",
             },
@@ -1693,6 +1822,16 @@ export function voiceReducer(
         return enterLessonStep(state, ctx.stepIndex + 1);
       }
       if (normalizedEvent.type === "TRANSCRIPT") {
+        const activeStep = ctx.lesson?.steps[ctx.stepIndex];
+        if (activeStep?.quickCheck && ctx.quickCheckResult?.stepIndex !== ctx.stepIndex) {
+          const { numbers } = parseNumbersAndFractions(normalizedEvent.transcript);
+          if (numbers[0] === 1 || numbers[0] === 2 || numbers[0] === 3) {
+            return voiceReducer(state, {
+              type: "QUICK_CHECK_ANSWER",
+              choiceIndex: (numbers[0] - 1) as 0 | 1 | 2,
+            });
+          }
+        }
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
         if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
@@ -1704,6 +1843,16 @@ export function voiceReducer(
 
     case "COMMAND_WINDOW": {
       if (normalizedEvent.type === "TRANSCRIPT") {
+        const activeStep = ctx.lesson?.steps[ctx.stepIndex];
+        if (activeStep?.quickCheck && ctx.quickCheckResult?.stepIndex !== ctx.stepIndex) {
+          const { numbers } = parseNumbersAndFractions(normalizedEvent.transcript);
+          if (numbers[0] === 1 || numbers[0] === 2 || numbers[0] === 3) {
+            return voiceReducer(state, {
+              type: "QUICK_CHECK_ANSWER",
+              choiceIndex: (numbers[0] - 1) as 0 | 1 | 2,
+            });
+          }
+        }
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
         const { match } = matchTopicAcrossAlternatives([
@@ -1775,7 +1924,7 @@ export function voiceReducer(
             { caption: showLine(pack.thinkingPause, ctx.activeLang) },
             [
               { type: "CANCEL_ALL" },
-              speakEffect(pack.thinkingPause, ctx.activeLang, ctx.slowerMode),
+              speakEffect(pack.thinkingPause, ctx.activeLang, ctx.slowerModeRate),
             ]
           );
         }
@@ -1831,7 +1980,7 @@ export function voiceReducer(
               hintUsed: true,
               caption: showLine(q.hint, ctx.activeLang),
             },
-            [{ type: "CANCEL_ALL" }, speakEffect(q.hint, ctx.activeLang, ctx.slowerMode)]
+            [{ type: "CANCEL_ALL" }, speakEffect(q.hint, ctx.activeLang, ctx.slowerModeRate)]
           );
         }
         return enterGracefulExit(state);
@@ -1861,7 +2010,7 @@ export function voiceReducer(
             reteachLineIndex: 0,
             caption: showLine(line, ctx.activeLang),
           },
-          [speakEffect(line, ctx.activeLang, ctx.slowerMode)]
+          [speakEffect(line, ctx.activeLang, ctx.slowerModeRate)]
         );
       }
       return state;
@@ -1881,14 +2030,14 @@ export function voiceReducer(
               reteachLineIndex: nextLineIdx,
               caption: showLine(line, ctx.activeLang),
             },
-            [speakEffect(line, ctx.activeLang, ctx.slowerMode)]
+            [speakEffect(line, ctx.activeLang, ctx.slowerModeRate)]
           );
         }
         return next(
           state,
           "RETEACH_REASK",
           { caption: showLine(rt.reask, ctx.activeLang) },
-          [speakEffect(rt.reask, ctx.activeLang, ctx.slowerMode)]
+          [speakEffect(rt.reask, ctx.activeLang, ctx.slowerModeRate)]
         );
       }
       return state;
@@ -1985,12 +2134,14 @@ export function voiceReducer(
 
     case "GRACEFUL_EXIT": {
       if (normalizedEvent.type === "GO_SLOWER") {
+        const nextRate = Math.max(0.65, Number((ctx.slowerModeRate - 0.15).toFixed(2)));
         return enterLessonStep(
           next(
             state,
             phase,
             {
               slowerMode: true,
+              slowerModeRate: nextRate,
               reteachCount: 0,
               hintUsed: false,
             },
@@ -2069,7 +2220,7 @@ export function voiceReducer(
             speakEffect(
               normalizedEvent.answer,
               ctx.activeLang,
-              ctx.slowerMode,
+              ctx.slowerModeRate,
               ctx.interruptMode === "full-duplex"
             ),
           ]

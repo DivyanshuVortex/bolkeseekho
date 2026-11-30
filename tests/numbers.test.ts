@@ -1,7 +1,7 @@
 // tests/numbers.test.ts — number parsing, fractions, equivalence, wrong patterns
 
 import { describe, it, expect } from "vitest";
-import { parseNumbersAndFractions } from "@/lib/answers/numbers";
+import { parseNumberToken, parseNumbersAndFractions } from "@/lib/answers/numbers";
 import { evaluate } from "@/lib/answers/evaluate";
 import { answerCrossQuestionOffline } from "@/lib/answers/crossQuestions";
 import { LIBRARY_LESSONS } from "@/lib/lessons";
@@ -17,6 +17,9 @@ describe("parseNumbersAndFractions", () => {
   it("parses slash fractions and Devanagari slash fractions", () => {
     expect(parseNumbersAndFractions("2/8").fractions).toContainEqual({ num: 2, den: 8 });
     expect(parseNumbersAndFractions("२/८").fractions).toContainEqual({ num: 2, den: 8 });
+    expect(parseNumbersAndFractions("३ बटे ८").fractions).toContainEqual({ num: 3, den: 8 });
+    expect(parseNumbersAndFractions("3बटे8").fractions).toContainEqual({ num: 3, den: 8 });
+    expect(parseNumberToken("३")).toBe(3);
   });
 
   it("parses Hindi and English spoken fraction forms", () => {
@@ -98,6 +101,18 @@ describe("evaluate against fractions lesson question", () => {
     const frac = answerCrossQuestionOffline("fractions", "which is bigger 1/2 or 1/4?");
     expect(frac.matched).toBe(true);
     expect(frac.answer.en).toContain("1/2");
+
+    const photo = answerCrossQuestionOffline("ai-topic", "What does chlorophyll do?", "Photosynthesis");
+    expect(photo.matched).toBe(true);
+    expect(photo.answer.en).toContain("chlorophyll");
+
+    const water = answerCrossQuestionOffline(undefined, "Explain condensation in clouds");
+    expect(water.matched).toBe(true);
+    expect(water.visual?.type).toBe("bundle");
+
+    const circuit = answerCrossQuestionOffline("electricity", "series vs parallel circuit");
+    expect(circuit.matched).toBe(true);
+    expect(circuit.answer.en).toContain("parallel");
   });
 });
 

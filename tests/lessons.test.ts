@@ -107,4 +107,80 @@ describe("clampVisualSpec & sanitizeSvgPath (generic 2D & 3D engines)", () => {
       expect(clamped.particles?.[0]!.count).toBe(24);
     }
   });
+
+  it("validates layout macros, baseVisual+visualPatch, quickCheck, focusPerSentence, control, and new 3D shapes", () => {
+    const aiLesson = {
+      id: "ai-water-cycle",
+      topicId: "water-cycle",
+      source: "ai" as const,
+      title: { en: "The Water Cycle" },
+      baseVisual: {
+        type: "bundle" as const,
+        diagram2d: {
+          type: "diagram2d" as const,
+          theme: "sky" as const,
+          title: "Water Cycle",
+          layout: {
+            kind: "cycle" as const,
+            nodes: [
+              { id: "evap", label: "Evaporation", color: "#38bdf8" },
+              { id: "cond", label: "Condensation", color: "#a5b4fc" },
+              { id: "rain", label: "Precipitation", color: "#34d399" },
+            ],
+            activeId: "evap",
+          },
+        },
+        scene3d: {
+          type: "scene3d" as const,
+          theme: "sky" as const,
+          objects: [
+            { id: "wave", shape: "wave" as const, position: [0, 0, 0] as [number, number, number], amplitude: 0.4, frequency: 2, color: "#38bdf8" },
+            { id: "dna", shape: "helix" as const, position: [1.5, 0, 0] as [number, number, number], turns: 3, color: "#f472b6" },
+            { id: "field", shape: "grid" as const, position: [0, -1, 0] as [number, number, number], gridW: 4, gridH: 6, color: "#64748b" },
+          ],
+        },
+      },
+      steps: [
+        {
+          id: "s1",
+          say: { en: "Sun heats water. Vapor rises up." },
+          visualPatch: { focusIds: ["wave"], layoutActiveId: "evap", badge: "Step 1" },
+          focusPerSentence: [["wave"], ["field"]],
+          control: {
+            kind: "slider" as const,
+            label: { en: "Sunlight" },
+            min: 0,
+            max: 100,
+            default: 50,
+            unit: "%",
+            bind: { targetId: "wave", property: "rate" as const },
+          },
+        },
+        {
+          id: "s2",
+          say: { en: "Cool air forms clouds." },
+          visualPatch: { focusIds: ["dna"], layoutActiveId: "cond" },
+        },
+        {
+          id: "s3",
+          say: { en: "Rain falls down." },
+          visualPatch: { focusIds: ["field"], layoutActiveId: "rain" },
+          quickCheck: {
+            prompt: { en: "What makes clouds?" },
+            choices: [
+              { en: "Condensation" },
+              { en: "Freezing" },
+              { en: "Magnetism" },
+            ] as [{ en: string }, { en: string }, { en: string }],
+            correctIndex: 0 as const,
+            feedback: { en: "Nice! Cooling vapor condenses into clouds." },
+          },
+        },
+      ],
+    };
+
+    const parsed = LessonSchema.safeParse(aiLesson);
+    expect(parsed.success).toBe(true);
+    expect(validateLessonContent(aiLesson, "en")).toEqual([]);
+  });
 });

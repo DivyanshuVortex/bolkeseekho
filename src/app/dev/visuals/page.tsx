@@ -13,15 +13,15 @@ import { solarSystemLesson } from "@/lib/lessons/library/solarSystem";
 const VARIANTS: Array<{ title: string; spec: VisualSpec }> = [
   {
     title: "Showcase 1 — Solar System (Step 2 Orbits)",
-    spec: solarSystemLesson.steps[1]!.visual,
+    spec: solarSystemLesson.steps[1]!.visual!,
   },
   {
     title: "Showcase 1 — Solar System (Step 4 Earth)",
-    spec: solarSystemLesson.steps[3]!.visual,
+    spec: solarSystemLesson.steps[3]!.visual!,
   },
   {
     title: "Showcase 2 — Fractions (Step 3 = 1/4)",
-    spec: fractionsLesson.steps[2]!.visual,
+    spec: fractionsLesson.steps[2]!.visual!,
   },
   {
     title: "Showcase 2 — Fractions Reteach (Number Line)",
@@ -56,6 +56,39 @@ const VARIANTS: Array<{ title: string; spec: VisualSpec }> = [
         ],
         arrows: [{ from: [-1.4, 1.4, 0.2], to: [1.4, 1.1, 0.2], color: "#fde047", label: "Current" }],
         particles: [{ kind: "spark", origin: [2.2, 0.25, 0], spread: 1.1, color: "#fef08a", count: 10 }],
+      },
+    },
+  },
+  {
+    title: "New Macros & Shapes — Water Cycle + Wave/Helix/Grid 3D",
+    spec: {
+      type: "bundle",
+      diagram2d: {
+        type: "diagram2d",
+        theme: "sky",
+        title: "Auto-Layout Water Cycle Macro",
+        subtitle: "Semantic cycle nodes with zero hand-coded coordinates",
+        layout: {
+          kind: "cycle",
+          nodes: [
+            { id: "evap", label: "Evaporation", color: "#fbbf24", icon: "☀️" },
+            { id: "cond", label: "Condensation", color: "#a5b4fc", icon: "☁️" },
+            { id: "prec", label: "Precipitation", color: "#38bdf8", icon: "🌧️" },
+            { id: "coll", label: "Collection", color: "#34d399", icon: "🌊" },
+          ],
+          activeId: "evap",
+        },
+      },
+      scene3d: {
+        type: "scene3d",
+        theme: "studio",
+        title: "Wave, Helix, Wedge & Grid Shapes",
+        objects: [
+          { id: "wave1", shape: "wave", position: [-1.8, 0.5, 0], radius: 0.45, scale: [0.8, 1, 1], amplitude: 0.45, frequency: 2.4, color: "#38bdf8", label: "Sound Wave" },
+          { id: "helix1", shape: "helix", position: [0.2, 0.2, 0], radius: 0.45, scale: [1, 1.1, 1], turns: 3, color: "#f472b6", label: "DNA Helix", spin: 0.5 },
+          { id: "prism1", shape: "wedge", position: [2.1, 0.2, 0], scale: [1.1, 1.1, 1.1], color: "#fbbf24", texture: "glass", label: "Prism" },
+          { id: "grid1", shape: "grid", position: [0, -1.5, 0], gridW: 5, gridH: 8, color: "#334155" },
+        ],
       },
     },
   },

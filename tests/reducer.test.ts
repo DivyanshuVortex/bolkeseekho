@@ -332,4 +332,110 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     expect(s.phase).toBe("ASK_FETCHING");
     expect(s.context.lastTranscript).toBe("Which planet is biggest");
   });
+
+  it("supports QUICK_CHECK_ANSWER, HIGHLIGHT_PARTS/CAPTION_UPDATE without seq bump, progressive slowerModeRate, and topicHistory+avoid", () => {
+    let s = bootToListenTopic("en");
+    const customLesson = {
+      id: "custom-water",
+      topicId: "water-cycle",
+      title: { en: "Water Cycle" },
+      source: "ai" as const,
+      steps: [
+        {
+          id: "s1",
+          say: { en: "Sun heats ocean water. Vapor rises." },
+          focusPerSentence: [["sun"], ["vapor"]],
+          visual: {
+            type: "scene3d" as const,
+            objects: [{ id: "sun", shape: "sphere" as const, position: [0, 0, 0] as [number, number, number], color: "#fbbf24" }],
+          },
+        },
+        {
+          id: "s2",
+          say: { en: "Clouds cool down." },
+          visual: {
+            type: "scene3d" as const,
+            objects: [{ id: "cloud", shape: "sphere" as const, position: [0, 1, 0] as [number, number, number], color: "#e2e8f0" }],
+          },
+        },
+        {
+          id: "s3",
+          say: { en: "Rain falls back." },
+          visual: {
+            type: "scene3d" as const,
+            objects: [{ id: "rain", shape: "sphere" as const, position: [0, -1, 0] as [number, number, number], color: "#38bdf8" }],
+          },
+          quickCheck: {
+            prompt: { en: "What heats ocean water?" },
+            choices: [{ en: "Moon" }, { en: "Sun" }, { en: "Wind" }] as [{ en: string }, { en: string }, { en: string }],
+            correctIndex: 1 as const,
+            feedback: { en: "Right! The Sun drives evaporation." },
+          },
+        },
+      ],
+    };
+
+    // Boot with AI enabled, ask for "water cycle" -> UNDERSTAND_OK enters BUILD
+    let aiState = voiceReducer(createInitialState(), {
+      type: "BOOT_COMPLETE",
+      capabilities: CAPS_OK,
+      savedLang: "en",
+      aiEnabled: true,
+    });
+    aiState = runEvents(aiState, [
+      { type: "MIC_TAP" },
+      { type: "SPEECH_END" },
+      { type: "TEXT_SUBMIT", text: "water cycle" },
+      {
+        type: "UNDERSTAND_OK",
+        result: { topicLabel: "Water Cycle", struggling: false, onTopic: true, safe: true },
+      },
+    ]);
+    expect(aiState.phase).toBe("BUILD");
+    aiState = voiceReducer(aiState, { type: "LESSON_OK", lesson: customLesson });
+    expect(aiState.phase).toBe("LESSON_STEP");
+    expect(aiState.context.highlightedIds).toEqual(["sun"]);
+
+    // Sentence caption & highlight updates must NOT bump seq (otherwise SPEAK cancels!)
+    const seqBefore = aiState.seq;
+    aiState = voiceReducer(aiState, { type: "CAPTION_UPDATE", text: "Vapor rises." });
+    aiState = voiceReducer(aiState, { type: "HIGHLIGHT_PARTS", ids: ["vapor"] });
+    expect(aiState.seq).toBe(seqBefore);
+    expect(aiState.context.caption).toBe("Vapor rises.");
+    expect(aiState.context.highlightedIds).toEqual(["vapor"]);
+
+    // Progressive slowerModeRate decreases by 0.15 down to floor 0.65
+    aiState = voiceReducer(aiState, { type: "COMMAND", command: "slower" });
+    expect(aiState.context.slowerModeRate).toBe(0.75);
+    aiState = voiceReducer(aiState, { type: "COMMAND", command: "slower" });
+    expect(aiState.context.slowerModeRate).toBe(0.65);
+
+    // Advance to step 3 with quickCheck and answer choice 1 ("Sun")
+    aiState = runEvents(aiState, [{ type: "SPEECH_END" }, { type: "SPEECH_END" }]);
+    expect(aiState.context.stepIndex).toBe(2);
+    aiState = voiceReducer(aiState, { type: "QUICK_CHECK_ANSWER", choiceIndex: 1 });
+    expect(aiState.context.quickCheckResult?.correct).toBe(true);
+    expect(aiState.context.quickCheckStats).toEqual({ correct: 1, total: 1 });
+
+    // Finish step 3 feedback -> FEEDBACK_CORRECT emits RECORD_PROGRESS and updates topicHistory
+    aiState = voiceReducer(aiState, { type: "SPEECH_END" });
+    expect(aiState.phase).toBe("FEEDBACK_CORRECT");
+    expect(aiState.context.topicHistory).toContain("Water Cycle");
+    expect(aiState.effects.some((e) => e.type === "RECORD_PROGRESS")).toBe(true);
+
+    // Switch to another AI topic -> FETCH_LESSON includes topicHistory in avoid[]
+    aiState = runEvents(aiState, [
+      { type: "SPEECH_END" }, // LISTEN_CHOICE
+      { type: "TRANSCRIPT", transcript: "new topic" }, // GREETING
+      { type: "SPEECH_END" }, // LISTEN_TOPIC
+      { type: "TEXT_SUBMIT", text: "photosynthesis" },
+      {
+        type: "UNDERSTAND_OK",
+        result: { topicLabel: "Photosynthesis", struggling: false, onTopic: true, safe: true },
+      },
+    ]);
+    expect(aiState.phase).toBe("BUILD");
+    const fetchEff = aiState.effects.find((e) => e.type === "FETCH_LESSON");
+    expect(fetchEff && fetchEff.type === "FETCH_LESSON" ? fetchEff.avoid : []).toContain("Water Cycle");
+  });
 });

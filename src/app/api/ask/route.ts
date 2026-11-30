@@ -59,7 +59,7 @@ export async function POST(req: Request): Promise<Response> {
 
   // If no AI key is configured, use the built-in cross-question knowledge base
   if (!isAiConfigured()) {
-    const offline = answerCrossQuestionOffline(body.topicId, body.question);
+    const offline = answerCrossQuestionOffline(body.topicId, body.question, body.topicLabel);
     return Response.json({
       answer: offline.answer,
       visual: offline.visual ? clampVisualSpec(offline.visual) : undefined,
@@ -68,7 +68,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (!rateLimiter.check(getClientIp(req))) {
-    const offline = answerCrossQuestionOffline(body.topicId, body.question);
+    const offline = answerCrossQuestionOffline(body.topicId, body.question, body.topicLabel);
     return Response.json({
       answer: offline.answer,
       visual: offline.visual ? clampVisualSpec(offline.visual) : undefined,
@@ -121,7 +121,7 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ answer, visual, source: "ai" });
   } catch {
     // Graceful silent fallback to offline KB on any AI error
-    const offline = answerCrossQuestionOffline(body.topicId, body.question);
+    const offline = answerCrossQuestionOffline(body.topicId, body.question, body.topicLabel);
     return Response.json({
       answer: offline.answer,
       visual: offline.visual ? clampVisualSpec(offline.visual) : undefined,

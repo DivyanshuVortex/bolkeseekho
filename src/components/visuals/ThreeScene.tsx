@@ -12,6 +12,8 @@ import type {
   Scene3DObject,
   Scene3DParticleSystem,
   Scene3DSpec,
+  StepControl,
+  VisualPatch,
   VisualSpec,
 } from "@/lib/types";
 import { clampVisualSpec } from "@/lib/lessons/schema";
@@ -20,6 +22,10 @@ export interface ThreeSceneProps {
   spec: VisualSpec | null;
   onFallback?: () => void;
   onSelectLabel?: (label: string) => void;
+  highlightIds?: string[];
+  visualPatch?: VisualPatch;
+  control?: StepControl;
+  controlValue?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,7 +117,83 @@ function makeTextSprite(text: string, color = "#fef3c7"): THREE.Sprite {
     new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
   );
   sprite.scale.set(2.3, 0.68, 1);
+  sprite.userData.label = text;
   return sprite;
+}
+
+function createWedgeGeometry(sx: number, sy: number, sz: number): THREE.BufferGeometry {
+  const hx = sx * 0.5;
+  const hy = sy * 0.5;
+  const hz = sz * 0.5;
+  const v = [
+    [-hx, -hy, -hz], // 0: back-bottom-left
+    [hx, -hy, -hz],  // 1: back-bottom-right
+    [hx, -hy, hz],   // 2: front-bottom-right
+    [-hx, -hy, hz],  // 3: front-bottom-left
+    [-hx, hy, -hz],  // 4: back-top-left
+    [hx, hy, -hz],   // 5: back-top-right
+  ] as const;
+
+  const tris = [
+    // bottom
+    v[0], v[1], v[2],
+    v[0], v[2], v[3],
+    // back vertical
+    v[0], v[4], v[5],
+    v[0], v[5], v[1],
+    // sloped top
+    v[3], v[2], v[5],
+    v[3], v[5], v[4],
+    // left triangle
+    v[0], v[3], v[4],
+    // right triangle
+    v[1], v[5], v[2],
+  ];
+
+  const pos = new Float32Array(tris.length * 3);
+  tris.forEach((pt, idx) => {
+    pos[idx * 3] = pt[0];
+    pos[idx * 3 + 1] = pt[1];
+    pos[idx * 3 + 2] = pt[2];
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function sampleWavePoints(
+  amplitude = 0.45,
+  frequency = 2.2,
+  lengthScale = 1,
+  count = 36
+): THREE.Vector3[] {
+  const span = Math.max(1.8, lengthScale * 3.2);
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i <= count; i++) {
+    const u = i / count;
+    const x = (u - 0.5) * span;
+    const y = Math.sin(u * Math.PI * 2 * frequency) * amplitude;
+    pts.push(new THREE.Vector3(x, y, 0));
+  }
+  return pts;
+}
+
+function sampleHelixPoints(
+  radius = 0.45,
+  turns = 2.5,
+  heightScale = 1,
+  count = 44
+): THREE.Vector3[] {
+  const height = Math.max(1.4, heightScale * 2.2);
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i <= count; i++) {
+    const u = i / count;
+    const ang = u * Math.PI * 2 * turns;
+    const y = (u - 0.5) * height;
+    pts.push(new THREE.Vector3(Math.cos(ang) * radius, y, Math.sin(ang) * radius));
+  }
+  return pts;
 }
 
 // ---------------------------------------------------------------------------
@@ -126,6 +208,11 @@ interface RenderEntity {
   radius: number;
   scale: [number, number, number];
   points?: THREE.Vector3[];
+  amplitude?: number;
+  frequency?: number;
+  turns?: number;
+  gridW?: number;
+  gridH?: number;
   color: string;
   texture?: string;
   ringColor?: string;
@@ -161,6 +248,80 @@ function diagram2dToScene3D(d2: Diagram2DSpec): Scene3DSpec {
   const toY = (py: number) => -((py - 270) / 540) * 4.0;
   const objects: Scene3DObject[] = [];
   const arrows: Scene3DSpec["arrows"] = [];
+
+  if (d2.layout) {
+    const l = d2.layout;
+    if (l.kind === "cycle") {
+      const n = l.nodes.length;
+      l.nodes.forEach((node, i) => {
+        const ang = (i / n) * Math.PI * 2 - Math.PI / 2;
+        objects.push({
+          id: node.id,
+          shape: "sphere",
+          position: [Math.cos(ang) * 2.1, Math.sin(ang) * 1.15, 0],
+          radius: 0.44,
+          color: node.color ?? "#38bdf8",
+          texture: l.activeId === node.id ? "glow" : "solid",
+          bob: l.activeId === node.id,
+          label: node.label,
+        });
+      });
+    } else if (l.kind === "layers") {
+      l.layers.forEach((layer, i) => {
+        objects.push({
+          id: layer.id,
+          shape: l.variant === "concentric" ? "sphere" : "box",
+          position: l.variant === "concentric" ? [0, 0, -i * 0.4] : [0, 1.3 - i * 0.72, 0],
+          radius: l.variant === "concentric" ? 0.4 + i * 0.28 : 0.5,
+          scale: l.variant === "concentric" ? [1, 1, 1] : [3.2, 0.46, 1.4],
+          color: layer.color,
+          texture: l.variant === "concentric" ? "glass" : "solid",
+          label: layer.label,
+        });
+      });
+    } else if (l.kind === "flow") {
+      const n = l.nodes.length;
+      l.nodes.forEach((node, i) => {
+        const x = n === 1 ? 0 : -2.6 + (i / (n - 1)) * 5.2;
+        objects.push({
+          id: node.id,
+          shape: "box",
+          position: [x, 0, 0],
+          scale: [1.0, 0.72, 0.7],
+          color: node.color ?? "#38bdf8",
+          bob: l.activeId === node.id,
+          label: node.label,
+        });
+        if (i < n - 1) {
+          const nextX = -2.6 + ((i + 1) / (n - 1)) * 5.2;
+          arrows.push({
+            from: [x + 0.55, 0, 0.2],
+            to: [nextX - 0.55, 0, 0.2],
+            color: "#fbbf24",
+          });
+        }
+      });
+    } else if (l.kind === "compare") {
+      objects.push(
+        {
+          id: "compare-left",
+          shape: "box",
+          position: [-1.7, 0, 0],
+          scale: [2.0, 1.8, 0.8],
+          color: l.left.color,
+          label: l.left.title,
+        },
+        {
+          id: "compare-right",
+          shape: "box",
+          position: [1.7, 0, 0],
+          scale: [2.0, 1.8, 0.8],
+          color: l.right.color,
+          label: l.right.title,
+        }
+      );
+    }
+  }
 
   (d2.elements ?? []).slice(0, 20).forEach((el, idx) => {
     if (el.kind === "rect") {
@@ -289,6 +450,11 @@ function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
       radius: o.radius ?? 0.55,
       scale: o.scale ?? [1, 1, 1],
       points: o.points?.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+      amplitude: o.amplitude,
+      frequency: o.frequency,
+      turns: o.turns,
+      gridW: o.gridW,
+      gridH: o.gridH,
       color: o.color,
       texture: o.texture,
       ringColor: o.ringColor,
@@ -382,10 +548,30 @@ const WEDGE_FACES: number[][] = [
   [1, 2, 5], // right triangle
 ];
 
+interface LiveSceneParams {
+  focusIds: string[];
+  dimOthers: boolean;
+  control?: StepControl;
+  controlValue?: number;
+}
+
+function resolveControlScalar(control: StepControl, value: number | undefined): number {
+  if (control.kind === "toggle") {
+    const on = value !== undefined ? value > 0.5 : control.defaultOn ?? true;
+    return on ? 1 : 0;
+  }
+  const min = control.min ?? 0;
+  const max = control.max ?? 100;
+  const v = value ?? control.default ?? (min + max) / 2;
+  if (max <= min) return 0.5;
+  return Math.max(0, Math.min(1, (v - min) / (max - min)));
+}
+
 function runSoftware3D(
   container: HTMLElement,
   blueprint: BuiltBlueprint,
-  onSelectLabel?: (label: string) => void
+  onSelectLabel?: (label: string) => void,
+  liveRef?: React.MutableRefObject<LiveSceneParams>
 ): () => void {
   const canvas = document.createElement("canvas");
   canvas.style.width = "100%";
@@ -633,15 +819,38 @@ function runSoftware3D(
     };
 
     for (const { ent, wp, centerProj } of sorted) {
-      const pxPerUnit = (h * 0.85) / Math.max(1, centerProj.dist);
+      const live = liveRef?.current;
+      const focusIds = live?.focusIds ?? [];
+      const hasFocus = focusIds.length > 0;
+      const isFocused = !hasFocus || focusIds.includes(ent.id);
+      const ctrl = live?.control;
+      const isCtrlTarget = Boolean(ctrl && ctrl.bind.targetId === ent.id);
+      const ctrlScalar = ctrl ? resolveControlScalar(ctrl, live?.controlValue) : 1;
+
+      const sizeMult = isCtrlTarget && ctrl?.bind.property === "size" ? 0.5 + ctrlScalar * 1.1 : 1;
+      const spinMult =
+        isCtrlTarget && ctrl?.bind.property === "spin"
+          ? ctrlScalar * 2.2
+          : isCtrlTarget && ctrl?.bind.property === "active"
+            ? ctrlScalar
+            : 1;
+      const opacityCtrl =
+        isCtrlTarget && (ctrl?.bind.property === "opacity" || ctrl?.bind.property === "active")
+          ? 0.15 + ctrlScalar * 0.85
+          : 1;
+
+      const focusBoost = hasFocus && isFocused ? 1 + Math.sin(t * 4) * 0.06 : 1;
+      const pxPerUnit = ((h * 0.85) / Math.max(1, centerProj.dist)) * sizeMult * focusBoost;
       const pxR = ent.radius * pxPerUnit;
       const objRot = new THREE.Euler(
         ent.rot.x,
-        ent.rot.y + (ent.spin ? t * ent.spin : 0),
+        ent.rot.y + (ent.spin ? t * ent.spin * spinMult : 0),
         ent.rot.z
       );
 
       ctx.save();
+      const baseAlpha = hasFocus && !isFocused ? 0.25 : 1;
+      ctx.globalAlpha = baseAlpha * opacityCtrl;
 
       if (ent.emissive) {
         const glow = ctx.createRadialGradient(
@@ -749,6 +958,65 @@ function runSoftware3D(
         }
         ctx.closePath();
         ctx.stroke();
+      } else if (ent.kind === "wave") {
+        const wavePts = sampleWavePoints(
+          ent.amplitude ?? 0.45,
+          ent.frequency ?? 2.2,
+          ent.scale[0] || 1,
+          36
+        );
+        const rotMatObj = new THREE.Matrix4().makeRotationFromEuler(objRot);
+        const tubeW = Math.max(4, ent.radius * pxPerUnit * 0.34);
+        ctx.strokeStyle = ent.color;
+        ctx.lineWidth = tubeW;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        wavePts.forEach((p3, i) => {
+          const pp = projectVec(p3.clone().applyMatrix4(rotMatObj).add(wp));
+          if (i === 0) ctx.moveTo(pp.x, pp.y);
+          else ctx.lineTo(pp.x, pp.y);
+        });
+        ctx.stroke();
+      } else if (ent.kind === "helix") {
+        const helixPts = sampleHelixPoints(
+          ent.radius || 0.45,
+          ent.turns ?? 2.5,
+          ent.scale[1] || 1,
+          44
+        );
+        const rotMatObj = new THREE.Matrix4().makeRotationFromEuler(objRot);
+        const tubeW = Math.max(4, pxPerUnit * 0.14);
+        ctx.strokeStyle = ent.color;
+        ctx.lineWidth = tubeW;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        helixPts.forEach((p3, i) => {
+          const pp = projectVec(p3.clone().applyMatrix4(rotMatObj).add(wp));
+          if (i === 0) ctx.moveTo(pp.x, pp.y);
+          else ctx.lineTo(pp.x, pp.y);
+        });
+        ctx.stroke();
+      } else if (ent.kind === "grid") {
+        const gw = (ent.gridW ?? (ent.scale[0] || 1) * 2.8) * 0.5;
+        const divs = Math.max(2, Math.min(14, ent.gridH ?? 6));
+        const rotMatObj = new THREE.Matrix4().makeRotationFromEuler(objRot);
+        ctx.strokeStyle = ent.color;
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i <= divs; i++) {
+          const offset = -gw + (i / divs) * gw * 2;
+          const a = projectVec(new THREE.Vector3(offset, 0, -gw).applyMatrix4(rotMatObj).add(wp));
+          const b = projectVec(new THREE.Vector3(offset, 0, gw).applyMatrix4(rotMatObj).add(wp));
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          const c = projectVec(new THREE.Vector3(-gw, 0, offset).applyMatrix4(rotMatObj).add(wp));
+          const d = projectVec(new THREE.Vector3(gw, 0, offset).applyMatrix4(rotMatObj).add(wp));
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(d.x, d.y);
+          ctx.stroke();
+        }
       } else if (ent.kind === "tube" && ent.points && ent.points.length >= 2) {
         const worldPts = ent.points.map((pt3) => pt3.clone().add(wp));
         const sampled =
@@ -846,11 +1114,20 @@ function runSoftware3D(
     }
 
     // 3D Particle Systems
+    const liveP = liveRef?.current;
+    const rateMult =
+      liveP?.control && liveP.control.bind.property === "rate"
+        ? 0.25 + resolveControlScalar(liveP.control, liveP.controlValue) * 1.9
+        : liveP?.control && liveP.control.bind.property === "active"
+          ? resolveControlScalar(liveP.control, liveP.controlValue)
+          : 1;
+
     for (const ps of blueprint.particles) {
+      if (rateMult <= 0.02) continue;
       const count = ps.count ?? 12;
       const spread = ps.spread ?? 1.0;
       for (let i = 0; i < count; i++) {
-        const phase = (t * 0.7 + i / count) % 1;
+        const phase = (t * 0.7 * rateMult + i / count) % 1;
         const angle = (i * 2.399) % (Math.PI * 2);
         let px = ps.origin[0] + Math.cos(angle) * spread * 0.45;
         let py = ps.origin[1];
@@ -948,17 +1225,42 @@ function hasWebGL(): boolean {
 // Main Component (WebGL first, True Software-3D Projection Fallback)
 // ---------------------------------------------------------------------------
 
-export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps) {
+export function ThreeScene({
+  spec,
+  onFallback,
+  onSelectLabel,
+  highlightIds,
+  visualPatch,
+  control,
+  controlValue,
+}: ThreeSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const liveRef = useRef<LiveSceneParams>({
+    focusIds: [],
+    dimOthers: true,
+  });
+
+  liveRef.current = {
+    focusIds:
+      highlightIds && highlightIds.length > 0
+        ? highlightIds
+        : visualPatch?.focusIds ?? [],
+    dimOthers: visualPatch?.dimOthers ?? true,
+    control,
+    controlValue,
+  };
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const blueprint = specToBlueprint(spec);
+    if (visualPatch?.cameraHint) {
+      blueprint.cameraPos = visualPatch.cameraHint;
+    }
 
     if (!hasWebGL() || blueprint.entities.length === 0) {
-      return runSoftware3D(container, blueprint, onSelectLabel);
+      return runSoftware3D(container, blueprint, onSelectLabel, liveRef);
     }
 
     let renderer: THREE.WebGLRenderer;
@@ -966,7 +1268,7 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       onFallback?.();
-      return runSoftware3D(container, blueprint, onSelectLabel);
+      return runSoftware3D(container, blueprint, onSelectLabel, liveRef);
     }
 
     const width = Math.max(240, container.clientWidth);
@@ -1019,12 +1321,38 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
 
     const orbiters: Array<{ pivot: THREE.Group; speed: number }> = [];
     const bobbers: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
-    const spinners: Array<{ mesh: THREE.Object3D; speed: number }> = [];
+    const spinners: Array<{ id: string; mesh: THREE.Object3D; speed: number }> = [];
+    const entityHandles: Array<{
+      id: string;
+      holder: THREE.Group;
+      mat: THREE.Material;
+      baseOpacity: number;
+      baseTransparent: boolean;
+      baseScale: THREE.Vector3;
+    }> = [];
 
     for (const ent of blueprint.entities) {
+      if (ent.kind === "grid") {
+        const gw = ent.gridW ?? (ent.scale[0] || 1) * 3.0;
+        const divs = Math.max(2, Math.min(20, ent.gridH ?? 8));
+        const gridObj = new THREE.GridHelper(gw, divs, ent.color, ent.color);
+        gridObj.rotation.copy(ent.rot);
+        gridObj.position.copy(ent.pos);
+        if (ent.label) {
+          gridObj.userData.label = ent.label;
+          const sp = makeTextSprite(ent.label);
+          sp.position.set(0, 0.5, 0);
+          gridObj.add(sp);
+        }
+        root.add(gridObj);
+        continue;
+      }
+
       let geo: THREE.BufferGeometry;
-      if (ent.kind === "box" || ent.kind === "wedge") {
+      if (ent.kind === "box") {
         geo = new THREE.BoxGeometry(ent.scale[0], ent.scale[1], ent.scale[2]);
+      } else if (ent.kind === "wedge") {
+        geo = createWedgeGeometry(ent.scale[0], ent.scale[1], ent.scale[2]);
       } else if (ent.kind === "plane") {
         geo = new THREE.BoxGeometry(ent.scale[0], 0.08, ent.scale[2]);
       } else if (ent.kind === "cylinder") {
@@ -1033,6 +1361,16 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
         geo = new THREE.ConeGeometry(ent.radius, ent.scale[1] * 1.4, 24);
       } else if (ent.kind === "torus") {
         geo = new THREE.TorusGeometry(ent.radius, 0.14, 16, 48);
+      } else if (ent.kind === "wave") {
+        const curve = new THREE.CatmullRomCurve3(
+          sampleWavePoints(ent.amplitude ?? 0.45, ent.frequency ?? 2.2, ent.scale[0] || 1, 36)
+        );
+        geo = new THREE.TubeGeometry(curve, 40, Math.max(0.05, ent.radius * 0.16), 10, false);
+      } else if (ent.kind === "helix") {
+        const curve = new THREE.CatmullRomCurve3(
+          sampleHelixPoints(ent.radius || 0.45, ent.turns ?? 2.5, ent.scale[1] || 1, 44)
+        );
+        geo = new THREE.TubeGeometry(curve, 48, Math.max(0.045, ent.radius * 0.14), 10, false);
       } else if (ent.kind === "tube" && ent.points && ent.points.length >= 2) {
         const curve = new THREE.CatmullRomCurve3(ent.points);
         geo = new THREE.TubeGeometry(curve, 24, Math.max(0.05, ent.radius * 0.25), 10, false);
@@ -1045,20 +1383,30 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
           ? makeProceduralTexture(ent.texture, ent.color)
           : undefined;
 
+      const baseTransparent = ent.texture === "glass";
+      const baseOpacity = ent.texture === "glass" ? 0.52 : 1;
+
       const mat = ent.emissive
-        ? new THREE.MeshBasicMaterial({ color: ent.color, map: tex })
+        ? new THREE.MeshBasicMaterial({
+            color: ent.color,
+            map: tex,
+            transparent: baseTransparent,
+            opacity: baseOpacity,
+          })
         : new THREE.MeshStandardMaterial({
             color: tex ? 0xffffff : ent.color,
             map: tex,
             roughness: ent.texture === "metallic" ? 0.22 : 0.45,
             metalness: ent.texture === "metallic" ? 0.65 : 0.05,
-            transparent: ent.texture === "glass",
-            opacity: ent.texture === "glass" ? 0.52 : 1,
+            transparent: baseTransparent,
+            opacity: baseOpacity,
+            side: ent.kind === "wedge" ? THREE.DoubleSide : THREE.FrontSide,
           });
 
       const mesh = new THREE.Mesh(geo, mat);
       if (ent.kind === "sphere") mesh.scale.set(...ent.scale);
       mesh.rotation.copy(ent.rot);
+      if (ent.label) mesh.userData.label = ent.label;
 
       const holder = new THREE.Group();
       holder.add(mesh);
@@ -1083,7 +1431,16 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
         holder.add(sp);
       }
 
-      if (ent.spin) spinners.push({ mesh, speed: ent.spin });
+      entityHandles.push({
+        id: ent.id,
+        holder,
+        mat,
+        baseOpacity,
+        baseTransparent,
+        baseScale: holder.scale.clone(),
+      });
+
+      if (ent.spin) spinners.push({ id: ent.id, mesh, speed: ent.spin });
 
       if (ent.orbitRadius && ent.orbitSpeed) {
         const pivot = new THREE.Group();
@@ -1099,6 +1456,41 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
           bobbers.push({ mesh: holder, baseY: ent.pos.y, phase: ent.bobPhase ?? 0 });
         }
       }
+    }
+
+    // WebGL Particle Systems (rising, falling, orbit, spark)
+    interface WebglParticleSystem {
+      spec: Scene3DParticleSystem;
+      geo: THREE.BufferGeometry;
+      mat: THREE.PointsMaterial;
+      positions: Float32Array;
+      angles: Float32Array;
+      count: number;
+      spread: number;
+    }
+    const particleSystems: WebglParticleSystem[] = [];
+    for (const ps of blueprint.particles) {
+      const count = ps.count ?? 12;
+      const spread = ps.spread ?? 1.0;
+      const positions = new Float32Array(count * 3);
+      const angles = new Float32Array(count);
+      for (let i = 0; i < count; i++) {
+        angles[i] = (i * 2.399) % (Math.PI * 2);
+        positions[i * 3] = ps.origin[0] + Math.cos(angles[i]!) * spread * 0.45;
+        positions[i * 3 + 1] = ps.origin[1];
+        positions[i * 3 + 2] = ps.origin[2] + Math.sin(angles[i]!) * spread * 0.45;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      const pMat = new THREE.PointsMaterial({
+        color: ps.color,
+        size: 0.14,
+        transparent: true,
+        opacity: 0.88,
+      });
+      const pointsObj = new THREE.Points(pGeo, pMat);
+      root.add(pointsObj);
+      particleSystems.push({ spec: ps, geo: pGeo, mat: pMat, positions, angles, count, spread });
     }
 
     for (const arr of blueprint.arrows) {
@@ -1123,26 +1515,49 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
     }
 
     let dragging = false;
+    let moved = false;
     let lastX = 0;
     let lastY = 0;
     let rotY = 0;
     let rotX = 0;
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
 
     const onDown = (e: PointerEvent) => {
       dragging = true;
+      moved = false;
       lastX = e.clientX;
       lastY = e.clientY;
     };
     const onMove = (e: PointerEvent) => {
       if (!dragging) return;
-      rotY += (e.clientX - lastX) * 0.008;
-      rotX = Math.max(-0.85, Math.min(0.85, rotX + (e.clientY - lastY) * 0.006));
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      rotY += dx * 0.008;
+      rotX = Math.max(-0.85, Math.min(0.85, rotX + dy * 0.006));
       lastX = e.clientX;
       lastY = e.clientY;
       root.rotation.y = rotY;
       root.rotation.x = rotX;
     };
-    const onUp = () => {
+    const onUp = (e: PointerEvent) => {
+      if (dragging && !moved && onSelectLabel) {
+        const rect = dom.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointerNdc, camera);
+          const hits = raycaster.intersectObjects(root.children, true);
+          for (const hit of hits) {
+            const hitLabel = hit.object?.userData?.label as string | undefined;
+            if (hitLabel) {
+              onSelectLabel(hitLabel);
+              break;
+            }
+          }
+        }
+      }
       dragging = false;
     };
     const onWheel = (e: WheelEvent) => {
@@ -1175,11 +1590,97 @@ export function ThreeScene({ spec, onFallback, onSelectLabel }: ThreeSceneProps)
       rafId = requestAnimationFrame(animate);
       const dt = clock.getDelta();
       const elapsed = clock.elapsedTime;
+      const live = liveRef.current;
+      const focusIds = live.focusIds;
+      const hasFocus = focusIds.length > 0;
+      const ctrl = live.control;
+      const ctrlScalar = ctrl ? resolveControlScalar(ctrl, live.controlValue) : 1;
+
+      // Apply focusPerSentence / visualPatch highlight & interactive control bindings
+      for (const h of entityHandles) {
+        const isFocused = !hasFocus || focusIds.includes(h.id);
+        const isCtrlTarget = Boolean(ctrl && ctrl.bind.targetId === h.id);
+
+        let targetOpacity = h.baseOpacity;
+        if (hasFocus && !isFocused && live.dimOthers) {
+          targetOpacity = 0.24;
+        }
+        if (
+          isCtrlTarget &&
+          (ctrl?.bind.property === "opacity" || ctrl?.bind.property === "active")
+        ) {
+          targetOpacity = 0.12 + ctrlScalar * 0.88;
+        }
+
+        const shouldBeTransparent = h.baseTransparent || targetOpacity < 0.99;
+        if (h.mat.transparent !== shouldBeTransparent) {
+          h.mat.transparent = shouldBeTransparent;
+          h.mat.needsUpdate = true;
+        }
+        h.mat.opacity = targetOpacity;
+
+        let scaleMult = isCtrlTarget && ctrl?.bind.property === "size" ? 0.55 + ctrlScalar * 1.0 : 1;
+        if (!reducedMotion && hasFocus && isFocused) {
+          scaleMult *= 1 + Math.sin(elapsed * 4.2) * 0.06;
+        }
+        h.holder.scale.set(
+          h.baseScale.x * scaleMult,
+          h.baseScale.y * scaleMult,
+          h.baseScale.z * scaleMult
+        );
+      }
 
       if (!reducedMotion) {
         for (const o of orbiters) o.pivot.rotation.y += o.speed * dt;
-        for (const s of spinners) s.mesh.rotation.y += s.speed * dt;
+        for (const s of spinners) {
+          const isCtrlTarget = Boolean(ctrl && ctrl.bind.targetId === s.id);
+          const spinMult =
+            isCtrlTarget && ctrl?.bind.property === "spin"
+              ? ctrlScalar * 2.4
+              : isCtrlTarget && ctrl?.bind.property === "active"
+                ? ctrlScalar
+                : 1;
+          s.mesh.rotation.y += s.speed * spinMult * dt;
+        }
         for (const b of bobbers) b.mesh.position.y = b.baseY + Math.sin(elapsed * 2.4 + b.phase) * 0.1;
+
+        const rateMult =
+          ctrl && ctrl.bind.property === "rate"
+            ? 0.25 + ctrlScalar * 2.0
+            : ctrl && ctrl.bind.property === "active"
+              ? ctrlScalar
+              : 1;
+
+        for (const psys of particleSystems) {
+          psys.mat.opacity = rateMult <= 0.02 ? 0 : 0.88;
+          if (rateMult <= 0.02) continue;
+          const { spec: ps, positions, angles, count, spread, geo } = psys;
+          for (let i = 0; i < count; i++) {
+            const phase = (elapsed * 0.7 * rateMult + i / count) % 1;
+            const ang = angles[i]!;
+            let px = ps.origin[0] + Math.cos(ang) * spread * 0.45;
+            let py = ps.origin[1];
+            let pz = ps.origin[2] + Math.sin(ang) * spread * 0.45;
+
+            if (ps.kind === "rising") py += phase * 1.9;
+            else if (ps.kind === "falling") py += (1 - phase) * 1.9 - 1.0;
+            else if (ps.kind === "orbit") {
+              const oa = elapsed * 1.8 * rateMult + (i / count) * Math.PI * 2;
+              px = ps.origin[0] + Math.cos(oa) * spread;
+              pz = ps.origin[2] + Math.sin(oa) * spread;
+            } else {
+              px += Math.cos(ang) * phase * spread;
+              py += Math.sin(ang) * phase * spread;
+            }
+
+            positions[i * 3] = px;
+            positions[i * 3 + 1] = py;
+            positions[i * 3 + 2] = pz;
+          }
+          const attr = geo.getAttribute("position") as THREE.BufferAttribute;
+          attr.needsUpdate = true;
+        }
+
         if (!dragging && orbiters.length === 0) {
           root.rotation.y = rotY + Math.sin(elapsed * 0.35) * 0.12;
         }

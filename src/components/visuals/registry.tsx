@@ -2,7 +2,7 @@
 
 import React from "react";
 import dynamic from "next/dynamic";
-import type { VisualSpec } from "@/lib/types";
+import type { VisualPatch, VisualSpec } from "@/lib/types";
 import { clampVisualSpec } from "@/lib/lessons/schema";
 import { Diagram2D, scene3dToDiagram2D } from "@/components/visuals/Diagram2D";
 
@@ -15,20 +15,42 @@ export const ThreeSceneLazy = dynamic(
 export function renderVisual(
   rawSpec: VisualSpec,
   stepKey?: string,
-  onSelectLabel?: (label: string) => void
+  onSelectLabel?: (label: string) => void,
+  patch?: VisualPatch
 ): React.ReactNode {
   const spec = clampVisualSpec(rawSpec);
 
   let inner: React.ReactNode;
   switch (spec.type) {
     case "diagram2d":
-      inner = <Diagram2D spec={spec} onSelectLabel={onSelectLabel} />;
+      inner = (
+        <Diagram2D
+          spec={spec}
+          onSelectLabel={onSelectLabel}
+          activeLayoutId={patch?.layoutActiveId}
+          badge={patch?.badge}
+        />
+      );
       break;
     case "bundle":
-      inner = <Diagram2D spec={spec.diagram2d} onSelectLabel={onSelectLabel} />;
+      inner = (
+        <Diagram2D
+          spec={spec.diagram2d}
+          onSelectLabel={onSelectLabel}
+          activeLayoutId={patch?.layoutActiveId}
+          badge={patch?.badge}
+        />
+      );
       break;
     case "scene3d":
-      inner = <Diagram2D spec={scene3dToDiagram2D(spec)} onSelectLabel={onSelectLabel} />;
+      inner = (
+        <Diagram2D
+          spec={scene3dToDiagram2D(spec)}
+          onSelectLabel={onSelectLabel}
+          activeLayoutId={patch?.layoutActiveId}
+          badge={patch?.badge}
+        />
+      );
       break;
   }
 

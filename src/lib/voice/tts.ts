@@ -45,7 +45,7 @@ export function notifyUserGesture(): void {
  * Chrome bug: utterances longer than ~15 s stop silently.
  * We split and speak each chunk in sequence.
  */
-function splitSentences(text: string): string[] {
+export function splitSentences(text: string): string[] {
   const parts = text.split(/(?<=[।.?!])\s+/);
   return parts.map((p) => p.trim()).filter((p) => p.length > 0);
 }
@@ -145,6 +145,8 @@ export interface SpeakOptions {
   force?: boolean;
   /** Override speech rate (e.g., 0.72 for slower mode). */
   rate?: number;
+  /** Fired right before each sentence chunk begins speaking (for captions & 3D highlight sync). */
+  onChunkStart?: (chunkIndex: number, chunkText: string) => void;
 }
 
 /**
@@ -159,16 +161,30 @@ export async function speak(
 ): Promise<void> {
   _cancelled = false;
   const rate = opts.rate ?? TTS_RATE;
+  const chunks = splitSentences(text);
 
   if (_ttsMode === "captions-only" || (!_userGestureReceived && !opts.force)) {
-    const ms = Math.max(CAPTIONS_MIN_MS, text.length * CAPTIONS_MS_PER_CHAR);
-    await new Promise<void>((r) => setTimeout(r, ms));
+    if (chunks.length <= 1) {
+      if (chunks[0]) opts.onChunkStart?.(0, chunks[0]);
+      const ms = Math.max(CAPTIONS_MIN_MS, text.length * CAPTIONS_MS_PER_CHAR);
+      await new Promise<void>((r) => setTimeout(r, ms));
+      return;
+    }
+    const perChunkMin = Math.max(900, Math.floor(CAPTIONS_MIN_MS / chunks.length));
+    for (let i = 0; i < chunks.length; i++) {
+      if (_cancelled) break;
+      const chunk = chunks[i]!;
+      opts.onChunkStart?.(i, chunk);
+      const ms = Math.max(perChunkMin, chunk.length * CAPTIONS_MS_PER_CHAR);
+      await new Promise<void>((r) => setTimeout(r, ms));
+    }
     return;
   }
 
-  const chunks = splitSentences(text);
-  for (const chunk of chunks) {
+  for (let i = 0; i < chunks.length; i++) {
     if (_cancelled) break;
+    const chunk = chunks[i]!;
+    opts.onChunkStart?.(i, chunk);
     await speakChunk(chunk, rate, true);
   }
 }

@@ -8,6 +8,8 @@ import React, { useId } from "react";
 import type {
   DiagramAnim,
   Diagram2DElement,
+  Diagram2DLayoutEdge,
+  Diagram2DLayoutElement,
   Diagram2DSpec,
   DiagramTheme,
   Scene3DSpec,
@@ -17,6 +19,8 @@ import { clampVisualSpec } from "@/lib/lessons/schema";
 export interface Diagram2DProps {
   spec: Diagram2DSpec;
   onSelectLabel?: (label: string) => void;
+  activeLayoutId?: string;
+  badge?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +304,12 @@ function themeBackdrop(theme: DiagramTheme = "blueprint"): {
   }
 }
 
+interface PillBox {
+  cx: number;
+  cy: number;
+  width: number;
+}
+
 function renderPill(
   text: string,
   x: number,
@@ -309,11 +319,26 @@ function renderPill(
     bg?: string;
     border?: string;
     onClick?: () => void;
+    placed?: PillBox[];
   }
 ) {
   const width = Math.min(265, Math.max(58, text.length * 8.2 + 24));
   const clampedX = Math.max(width / 2 + 10, Math.min(950 - width / 2, x));
-  const clampedY = Math.max(22, Math.min(518, y));
+  let clampedY = Math.max(22, Math.min(518, y));
+
+  // Nudge vertically if overlapping any previously placed pill
+  if (opts?.placed) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const collides = opts.placed.some(
+        (prev) =>
+          Math.abs(clampedX - prev.cx) < (width + prev.width) / 2 + 6 &&
+          Math.abs(clampedY - prev.cy) < 30
+      );
+      if (!collides) break;
+      clampedY = clampedY + 32 <= 512 ? clampedY + 32 : Math.max(28, clampedY - 32);
+    }
+    opts.placed.push({ cx: clampedX, cy: clampedY, width });
+  }
 
   return (
     <g
@@ -340,6 +365,463 @@ function renderPill(
       >
         {text}
       </text>
+    </g>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Auto-Layout Semantic Macros (cycle, layers, flow, compare)
+// ---------------------------------------------------------------------------
+
+const MACRO_FALLBACK_COLORS = [
+  "#38bdf8",
+  "#34d399",
+  "#fbbf24",
+  "#a78bfa",
+  "#f472b6",
+  "#fb923c",
+];
+
+function renderLayoutElement(
+  layout: Diagram2DLayoutElement,
+  uid: string,
+  activeOverride?: string,
+  onSelectLabel?: (label: string) => void,
+  placed?: PillBox[]
+): React.ReactNode {
+  const markerRef = `url(#${uid}-macro-arr)`;
+
+  if (layout.kind === "cycle") {
+    const activeId = activeOverride ?? layout.activeId;
+    const count = layout.nodes.length;
+    const cx = 480;
+    const cy = 295;
+    const rx = count >= 5 ? 230 : 185;
+    const ry = count >= 5 ? 148 : 132;
+    const positions = layout.nodes.map((_, i) => {
+      const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+      return {
+        x: cx + rx * Math.cos(angle),
+        y: cy + ry * Math.sin(angle),
+      };
+    });
+
+    return (
+      <g>
+        <ellipse
+          cx={cx}
+          cy={cy}
+          rx={rx}
+          ry={ry}
+          fill="none"
+          stroke="rgba(148, 163, 184, 0.22)"
+          strokeWidth={2}
+          strokeDasharray="8 6"
+        />
+        {positions.map((pos, i) => {
+          const nextPos = positions[(i + 1) % count]!;
+          const mx = (pos.x + nextPos.x) / 2;
+          const my = (pos.y + nextPos.y) / 2;
+          // Pull midpoint slightly outward from center for curved arc
+          const dx = mx - cx;
+          const dy = my - cy;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const cpx = mx + (dx / len) * 34;
+          const cpy = my + (dy / len) * 34;
+          const sx = pos.x + (nextPos.x - pos.x) * 0.22;
+          const sy = pos.y + (nextPos.y - pos.y) * 0.22;
+          const ex = pos.x + (nextPos.x - pos.x) * 0.78;
+          const ey = pos.y + (nextPos.y - pos.y) * 0.78;
+          return (
+            <path
+              key={`arc-${i}`}
+              d={`M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cpx.toFixed(1)} ${cpy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`}
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth={3}
+              strokeDasharray="9 6"
+              className="bks-diagram-flow"
+              markerEnd={markerRef}
+            />
+          );
+        })}
+
+        {layout.nodes.map((node, i) => {
+          const pos = positions[i]!;
+          const color = node.color ?? MACRO_FALLBACK_COLORS[i % MACRO_FALLBACK_COLORS.length]!;
+          const isActive = activeId === node.id;
+          const cardW = 166;
+          const cardH = 62;
+          return (
+            <g
+              key={node.id}
+              className={isActive ? "bks-lit-pulse" : undefined}
+              style={{
+                transformOrigin: `${pos.x}px ${pos.y}px`,
+                cursor: onSelectLabel ? "pointer" : "default",
+              }}
+              onClick={() => onSelectLabel?.(node.label)}
+            >
+              <rect
+                x={pos.x - cardW / 2}
+                y={pos.y - cardH / 2}
+                width={cardW}
+                height={cardH}
+                rx={16}
+                fill={isActive ? "rgba(30, 41, 59, 0.98)" : "rgba(15, 23, 42, 0.9)"}
+                stroke={isActive ? "#fbbf24" : color}
+                strokeWidth={isActive ? 3.5 : 2}
+                filter={isActive ? `url(#${uid}-glow)` : undefined}
+              />
+              <text
+                x={pos.x}
+                y={pos.y + 5}
+                textAnchor="middle"
+                fill="#f8fafc"
+                fontSize="14.5"
+                fontWeight="700"
+              >
+                {node.icon ? `${node.icon} ${node.label}` : node.label}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  if (layout.kind === "layers") {
+    const activeId = activeOverride ?? layout.activeId;
+    const count = layout.layers.length;
+    if (layout.variant === "concentric") {
+      const cx = 335;
+      const cy = 295;
+      const maxR = 175;
+      const minR = 38;
+      // Draw from outermost (last) to innermost (first) so inner sits on top
+      const reversed = [...layout.layers].reverse();
+      return (
+        <g>
+          {reversed.map((layer, rIdx) => {
+            const origIdx = count - 1 - rIdx;
+            const frac = count === 1 ? 1 : (origIdx + 1) / count;
+            const r = minR + (maxR - minR) * frac;
+            const isActive = activeId === layer.id;
+            const ly = 140 + (origIdx / Math.max(1, count - 1)) * 310;
+            const edgeX = cx + r * 0.72;
+            const edgeY = cy + (ly - cy) * 0.35;
+            return (
+              <g
+                key={layer.id}
+                style={{ cursor: onSelectLabel ? "pointer" : "default" }}
+                onClick={() => onSelectLabel?.(layer.label)}
+              >
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  fill={layer.color}
+                  fillOpacity={isActive ? 0.92 : 0.68}
+                  stroke={isActive ? "#fef08a" : "#0f172a"}
+                  strokeWidth={isActive ? 3.5 : 2}
+                  className={isActive ? "bks-lit-pulse" : undefined}
+                  style={{ transformOrigin: `${cx}px ${cy}px` }}
+                />
+                <line
+                  x1={edgeX}
+                  y1={edgeY}
+                  x2={640}
+                  y2={ly}
+                  stroke={isActive ? "#fbbf24" : "#94a3b8"}
+                  strokeWidth={1.8}
+                  strokeDasharray="4 4"
+                />
+                <circle cx={edgeX} cy={edgeY} r={4} fill={layer.color} />
+                {renderPill(
+                  layer.value ? `${layer.label} (${layer.value})` : layer.label,
+                  760,
+                  ly,
+                  {
+                    color: isActive ? "#fef08a" : "#f8fafc",
+                    border: isActive ? "#fbbf24" : layer.color,
+                    onClick: onSelectLabel ? () => onSelectLabel(layer.label) : undefined,
+                    placed,
+                  }
+                )}
+              </g>
+            );
+          })}
+        </g>
+      );
+    }
+
+    // Stacked variant
+    const startY = 105;
+    const totalH = 385;
+    const gap = 12;
+    const bandH = Math.min(72, (totalH - gap * (count - 1)) / count);
+    return (
+      <g>
+        {layout.layers.map((layer, i) => {
+          const y = startY + i * (bandH + gap);
+          const isActive = activeId === layer.id;
+          return (
+            <g
+              key={layer.id}
+              className={isActive ? "bks-lit-pulse" : undefined}
+              style={{
+                transformOrigin: `480px ${y + bandH / 2}px`,
+                cursor: onSelectLabel ? "pointer" : "default",
+              }}
+              onClick={() => onSelectLabel?.(layer.label)}
+            >
+              <rect
+                x={145}
+                y={y}
+                width={670}
+                height={bandH}
+                rx={14}
+                fill={layer.color}
+                fillOpacity={isActive ? 0.92 : 0.72}
+                stroke={isActive ? "#fef08a" : "rgba(255,255,255,0.28)"}
+                strokeWidth={isActive ? 3.5 : 1.5}
+              />
+              <text
+                x={175}
+                y={y + bandH / 2 + 5}
+                fill="#0f172a"
+                fontSize="16"
+                fontWeight="800"
+              >
+                {layer.label}
+              </text>
+              {layer.value && (
+                <text
+                  x={785}
+                  y={y + bandH / 2 + 5}
+                  textAnchor="end"
+                  fill="#0f172a"
+                  fontSize="14"
+                  fontWeight="700"
+                >
+                  {layer.value}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  if (layout.kind === "flow") {
+    const activeId = activeOverride ?? layout.activeId;
+    const nodes = layout.nodes;
+    const isTB = layout.direction === "tb";
+    const coords = new Map<string, { x: number; y: number; w: number; h: number }>();
+
+    if (isTB) {
+      const cardW = 340;
+      const cardH = Math.min(62, Math.floor(350 / Math.max(1, nodes.length)));
+      const gap = Math.max(22, Math.floor((390 - cardH * nodes.length) / Math.max(1, nodes.length - 1)));
+      const startY = 105;
+      nodes.forEach((n, i) => {
+        coords.set(n.id, {
+          x: 480,
+          y: startY + cardH / 2 + i * (cardH + gap),
+          w: cardW,
+          h: cardH,
+        });
+      });
+    } else {
+      const count = nodes.length;
+      const cardW = count <= 4 ? 170 : 142;
+      const cardH = 74;
+      const span = 820 - cardW;
+      const startX = 70 + cardW / 2;
+      nodes.forEach((n, i) => {
+        const cx = count === 1 ? 480 : startX + (i / (count - 1)) * span;
+        coords.set(n.id, { x: cx, y: 290, w: cardW, h: cardH });
+      });
+    }
+
+    const edges: Diagram2DLayoutEdge[] =
+      layout.edges && layout.edges.length > 0
+        ? layout.edges
+        : nodes.slice(0, -1).map((n, i) => ({
+            from: n.id,
+            to: nodes[i + 1]!.id,
+            dashed: false,
+          }));
+
+    return (
+      <g>
+        {edges.map((e, i) => {
+          const from = coords.get(e.from);
+          const to = coords.get(e.to);
+          if (!from || !to) return null;
+          const x1 = isTB ? from.x : from.x + from.w / 2 + 4;
+          const y1 = isTB ? from.y + from.h / 2 + 4 : from.y;
+          const x2 = isTB ? to.x : to.x - to.w / 2 - 6;
+          const y2 = isTB ? to.y - to.h / 2 - 6 : to.y;
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          return (
+            <g key={`edge-${i}`}>
+              <line
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke="#38bdf8"
+                strokeWidth={3.2}
+                strokeDasharray={e.dashed ? "8 6" : undefined}
+                className="bks-diagram-flow"
+                markerEnd={markerRef}
+              />
+              {e.label &&
+                renderPill(e.label, mx, isTB ? my : my - 26, {
+                  color: "#7dd3fc",
+                  border: "#38bdf8",
+                  placed,
+                })}
+            </g>
+          );
+        })}
+
+        {nodes.map((n, i) => {
+          const c = coords.get(n.id)!;
+          const color = n.color ?? MACRO_FALLBACK_COLORS[i % MACRO_FALLBACK_COLORS.length]!;
+          const isActive = activeId === n.id;
+          return (
+            <g
+              key={n.id}
+              className={isActive ? "bks-lit-pulse" : undefined}
+              style={{
+                transformOrigin: `${c.x}px ${c.y}px`,
+                cursor: onSelectLabel ? "pointer" : "default",
+              }}
+              onClick={() => onSelectLabel?.(n.label)}
+            >
+              <rect
+                x={c.x - c.w / 2}
+                y={c.y - c.h / 2}
+                width={c.w}
+                height={c.h}
+                rx={15}
+                fill={isActive ? "rgba(30, 41, 59, 0.98)" : "rgba(15, 23, 42, 0.92)"}
+                stroke={isActive ? "#fbbf24" : color}
+                strokeWidth={isActive ? 3.5 : 2.2}
+                filter={isActive ? `url(#${uid}-glow)` : undefined}
+              />
+              <text
+                x={c.x}
+                y={c.y + 5}
+                textAnchor="middle"
+                fill="#f8fafc"
+                fontSize={nodes.length >= 5 && !isTB ? "12.5" : "14"}
+                fontWeight="700"
+              >
+                {n.icon ? `${n.icon} ${n.label}` : n.label}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  // compare
+  const hasShared = Boolean(layout.shared && layout.shared.length > 0);
+  const cardH = hasShared ? 290 : 370;
+  const renderCard = (
+    side: typeof layout.left,
+    x: number,
+    w: number
+  ) => (
+    <g
+      style={{ cursor: onSelectLabel ? "pointer" : "default" }}
+      onClick={() => onSelectLabel?.(side.title)}
+    >
+      <rect
+        x={x}
+        y={100}
+        width={w}
+        height={cardH}
+        rx={18}
+        fill="rgba(15, 23, 42, 0.86)"
+        stroke={side.color}
+        strokeWidth={2.5}
+      />
+      <rect x={x} y={100} width={w} height={46} rx={16} fill={side.color} fillOpacity={0.25} />
+      <text
+        x={x + w / 2}
+        y={130}
+        textAnchor="middle"
+        fill={side.color}
+        fontSize="18"
+        fontWeight="800"
+      >
+        {side.title}
+      </text>
+      {side.points.slice(0, 6).map((pt, i) => (
+        <g key={i}>
+          <circle cx={x + 26} cy={176 + i * 38} r={4.5} fill={side.color} />
+          <text
+            x={x + 42}
+            y={181 + i * 38}
+            fill="#e2e8f0"
+            fontSize="14.5"
+            fontWeight="600"
+          >
+            {pt.slice(0, 38)}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+
+  return (
+    <g>
+      {renderCard(layout.left, 55, 400)}
+      {renderCard(layout.right, 505, 400)}
+      <text x="480" y="255" textAnchor="middle" fill="#94a3b8" fontSize="16" fontWeight="800">
+        VS
+      </text>
+      {hasShared && (
+        <g>
+          <rect
+            x={95}
+            y={415}
+            width={770}
+            height={88}
+            rx={16}
+            fill="rgba(30, 41, 59, 0.88)"
+            stroke="rgba(148, 163, 184, 0.35)"
+            strokeWidth={1.8}
+          />
+          <text
+            x={480}
+            y={440}
+            textAnchor="middle"
+            fill="#fbbf24"
+            fontSize="13"
+            fontWeight="800"
+          >
+            SHARED / COMMON
+          </text>
+          <text
+            x={480}
+            y={472}
+            textAnchor="middle"
+            fill="#f8fafc"
+            fontSize="14.5"
+            fontWeight="700"
+          >
+            {layout.shared!.join("  •  ")}
+          </text>
+        </g>
+      )}
     </g>
   );
 }
@@ -434,11 +916,12 @@ export function scene3dToDiagram2D(scene: Scene3DSpec): Diagram2DSpec {
   };
 }
 
-export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
+export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge }: Diagram2DProps) {
   const uid = useId().replace(/:/g, "");
   const safeSpec = clampVisualSpec(spec) as Diagram2DSpec;
   const palette = themeBackdrop(safeSpec.theme);
   const elems = safeSpec.elements ?? [];
+  const placedPills: PillBox[] = [];
 
   const arrowColors = Array.from(
     new Set(
@@ -484,6 +967,17 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
+
+        <marker
+          id={`${uid}-macro-arr`}
+          markerWidth="11"
+          markerHeight="11"
+          refX="8.5"
+          refY="5.5"
+          orient="auto-start-reverse"
+        >
+          <path d="M 1 1.5 L 9.5 5.5 L 1 9.5 z" fill="#38bdf8" />
+        </marker>
 
         {arrowColors.map((col, idx) => (
           <marker
@@ -547,216 +1041,249 @@ export function Diagram2D({ spec, onSelectLabel }: Diagram2DProps) {
       {/* Custom Vector SVG Artwork */}
       {safeSpec.svg && <g>{renderSvgMarkupToReact(safeSpec.svg, uid)}</g>}
 
-      {/* Structured Elements */}
-      {elems.map((el, idx) => {
-        const cls = animClass(el.animate);
-        const onLabelClick =
-          onSelectLabel && "label" in el && el.label
-            ? () => onSelectLabel(el.label!)
-            : undefined;
+      {/* Auto-Layout Macro (takes precedence over elements[] when present) */}
+      {safeSpec.layout ? (
+        renderLayoutElement(safeSpec.layout, uid, activeLayoutId, onSelectLabel, placedPills)
+      ) : (
+        /* Structured Elements */
+        elems.map((el, idx) => {
+          const cls = animClass(el.animate);
+          const onLabelClick =
+            onSelectLabel && "label" in el && el.label
+              ? () => onSelectLabel(el.label!)
+              : undefined;
 
-        switch (el.kind) {
-          case "rect": {
-            const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
-            const cx = el.x + el.w / 2;
-            const cy = el.y + el.h / 2;
-            return (
-              <g
-                key={idx}
-                className={cls}
-                transform={el.rotate ? `rotate(${el.rotate} ${cx} ${cy})` : undefined}
-                style={{ transformOrigin: `${cx}px ${cy}px` }}
-              >
-                <rect
-                  x={el.x}
-                  y={el.y}
-                  width={el.w}
-                  height={el.h}
-                  rx={el.rx ?? 14}
-                  fill={fill}
-                  stroke={el.stroke}
-                  strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
-                  opacity={el.opacity ?? 1}
-                />
-                {el.label && renderPill(el.label, cx, cy, { onClick: onLabelClick })}
-              </g>
-            );
-          }
-
-          case "circle": {
-            const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
-            return (
-              <g key={idx} className={cls} style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}>
-                <circle
-                  cx={el.cx}
-                  cy={el.cy}
-                  r={el.r}
-                  fill={fill}
-                  stroke={el.stroke}
-                  strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
-                  strokeDasharray={el.dashed ? "6 5" : undefined}
-                  opacity={el.opacity ?? 1}
-                  filter={el.glow ? `url(#${uid}-glow)` : undefined}
-                />
-                {el.label &&
-                  renderPill(el.label, el.cx, el.cy + el.r + 22, { onClick: onLabelClick })}
-              </g>
-            );
-          }
-
-          case "ellipse": {
-            const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
-            return (
-              <g
-                key={idx}
-                className={cls}
-                transform={el.rotate ? `rotate(${el.rotate} ${el.cx} ${el.cy})` : undefined}
-                style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}
-              >
-                <ellipse
-                  cx={el.cx}
-                  cy={el.cy}
-                  rx={el.rx}
-                  ry={el.ry}
-                  fill={fill}
-                  stroke={el.stroke}
-                  strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
-                  strokeDasharray={el.dashed ? "6 5" : undefined}
-                  opacity={el.opacity ?? 1}
-                />
-                {el.label &&
-                  renderPill(el.label, el.cx, el.cy + el.ry + 22, { onClick: onLabelClick })}
-              </g>
-            );
-          }
-
-          case "wedge": {
-            const midDeg = ((el.startDeg + el.endDeg) / 2 - 90) * (Math.PI / 180);
-            const lx = el.cx + el.r * 0.62 * Math.cos(midDeg);
-            const ly = el.cy + el.r * 0.62 * Math.sin(midDeg);
-            return (
-              <g key={idx} className={cls} style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}>
-                <path
-                  d={wedgePath(el.cx, el.cy, el.r, el.startDeg, el.endDeg)}
-                  fill={el.fill}
-                  stroke={el.stroke ?? "#0f172a"}
-                  strokeWidth={el.strokeWidth ?? 2.5}
-                  opacity={el.opacity ?? 1}
-                />
-                {el.label && renderPill(el.label, lx, ly, { onClick: onLabelClick })}
-              </g>
-            );
-          }
-
-          case "polygon": {
-            const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
-            const ptsStr = el.points.map(([x, y]) => `${x},${y}`).join(" ");
-            const avgX = el.points.reduce((a, p) => a + p[0], 0) / el.points.length;
-            const avgY = el.points.reduce((a, p) => a + p[1], 0) / el.points.length;
-            return (
-              <g key={idx} className={cls} style={{ transformOrigin: `${avgX}px ${avgY}px` }}>
-                <polygon
-                  points={ptsStr}
-                  fill={fill}
-                  stroke={el.stroke}
-                  strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
-                  opacity={el.opacity ?? 1}
-                />
-                {el.label && renderPill(el.label, avgX, avgY, { onClick: onLabelClick })}
-              </g>
-            );
-          }
-
-          case "path": {
-            return (
-              <g key={idx}>
-                <path
-                  d={el.d}
+          switch (el.kind) {
+            case "rect": {
+              const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
+              const cx = el.x + el.w / 2;
+              const cy = el.y + el.h / 2;
+              return (
+                <g
+                  key={idx}
                   className={cls}
-                  fill={el.fill ?? "none"}
-                  stroke={el.stroke ?? palette.accent}
-                  strokeWidth={el.strokeWidth ?? 3.5}
-                  strokeDasharray={el.dashed || el.animate === "flow" ? "10 6" : undefined}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  opacity={el.opacity ?? 1}
-                />
-                {el.label && (
-                  <text x="480" y="495" textAnchor="middle" fill="#cbd5e1" fontSize="13" fontWeight="700">
-                    {el.label}
-                  </text>
-                )}
-              </g>
-            );
-          }
+                  transform={el.rotate ? `rotate(${el.rotate} ${cx} ${cy})` : undefined}
+                  style={{ transformOrigin: `${cx}px ${cy}px` }}
+                >
+                  <rect
+                    x={el.x}
+                    y={el.y}
+                    width={el.w}
+                    height={el.h}
+                    rx={el.rx ?? 14}
+                    fill={fill}
+                    stroke={el.stroke}
+                    strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
+                    opacity={el.opacity ?? 1}
+                  />
+                  {el.label &&
+                    renderPill(el.label, cx, cy, {
+                      onClick: onLabelClick,
+                      placed: placedPills,
+                    })}
+                </g>
+              );
+            }
 
-          case "arrow": {
-            const markerIdx = arrowColors.indexOf(el.color);
-            const markerUrl = `url(#${uid}-m-${markerIdx >= 0 ? markerIdx : 0})`;
-            const d =
-              el.cx !== undefined && el.cy !== undefined
-                ? `M ${el.x1} ${el.y1} Q ${el.cx} ${el.cy} ${el.x2} ${el.y2}`
-                : `M ${el.x1} ${el.y1} L ${el.x2} ${el.y2}`;
-            const midX =
-              el.cx !== undefined
-                ? 0.25 * el.x1 + 0.5 * el.cx + 0.25 * el.x2
-                : (el.x1 + el.x2) / 2;
-            const midY =
-              el.cy !== undefined
-                ? 0.25 * el.y1 + 0.5 * el.cy + 0.25 * el.y2
-                : (el.y1 + el.y2) / 2;
+            case "circle": {
+              const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
+              return (
+                <g key={idx} className={cls} style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}>
+                  <circle
+                    cx={el.cx}
+                    cy={el.cy}
+                    r={el.r}
+                    fill={fill}
+                    stroke={el.stroke}
+                    strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
+                    strokeDasharray={el.dashed ? "6 5" : undefined}
+                    opacity={el.opacity ?? 1}
+                    filter={el.glow ? `url(#${uid}-glow)` : undefined}
+                  />
+                  {el.label &&
+                    renderPill(el.label, el.cx, el.cy + el.r + 22, {
+                      onClick: onLabelClick,
+                      placed: placedPills,
+                    })}
+                </g>
+              );
+            }
 
-            return (
-              <g key={idx}>
-                <path
-                  d={d}
+            case "ellipse": {
+              const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
+              return (
+                <g
+                  key={idx}
                   className={cls}
-                  fill="none"
-                  stroke={el.color}
-                  strokeWidth={el.strokeWidth ?? 3.5}
-                  strokeDasharray={el.dashed || el.animate === "flow" ? "9 6" : undefined}
-                  strokeLinecap="round"
-                  markerEnd={markerUrl}
-                  markerStart={el.bidirectional ? markerUrl : undefined}
-                />
-                {el.label &&
-                  renderPill(el.label, midX, midY - 18, {
-                    color: el.color,
-                    border: el.color,
-                    onClick: onLabelClick,
+                  transform={el.rotate ? `rotate(${el.rotate} ${el.cx} ${el.cy})` : undefined}
+                  style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}
+                >
+                  <ellipse
+                    cx={el.cx}
+                    cy={el.cy}
+                    rx={el.rx}
+                    ry={el.ry}
+                    fill={fill}
+                    stroke={el.stroke}
+                    strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
+                    strokeDasharray={el.dashed ? "6 5" : undefined}
+                    opacity={el.opacity ?? 1}
+                  />
+                  {el.label &&
+                    renderPill(el.label, el.cx, el.cy + el.ry + 22, {
+                      onClick: onLabelClick,
+                      placed: placedPills,
+                    })}
+                </g>
+              );
+            }
+
+            case "wedge": {
+              const midDeg = ((el.startDeg + el.endDeg) / 2 - 90) * (Math.PI / 180);
+              const lx = el.cx + el.r * 0.62 * Math.cos(midDeg);
+              const ly = el.cy + el.r * 0.62 * Math.sin(midDeg);
+              return (
+                <g key={idx} className={cls} style={{ transformOrigin: `${el.cx}px ${el.cy}px` }}>
+                  <path
+                    d={wedgePath(el.cx, el.cy, el.r, el.startDeg, el.endDeg)}
+                    fill={el.fill}
+                    stroke={el.stroke ?? "#0f172a"}
+                    strokeWidth={el.strokeWidth ?? 2.5}
+                    opacity={el.opacity ?? 1}
+                  />
+                  {el.label &&
+                    renderPill(el.label, lx, ly, {
+                      onClick: onLabelClick,
+                      placed: placedPills,
+                    })}
+                </g>
+              );
+            }
+
+            case "polygon": {
+              const fill = el.fillTo ? `url(#${uid}-grad-${idx})` : el.fill;
+              const ptsStr = el.points.map(([x, y]) => `${x},${y}`).join(" ");
+              const avgX = el.points.reduce((a, p) => a + p[0], 0) / el.points.length;
+              const avgY = el.points.reduce((a, p) => a + p[1], 0) / el.points.length;
+              return (
+                <g key={idx} className={cls} style={{ transformOrigin: `${avgX}px ${avgY}px` }}>
+                  <polygon
+                    points={ptsStr}
+                    fill={fill}
+                    stroke={el.stroke}
+                    strokeWidth={el.strokeWidth ?? (el.stroke ? 2 : 0)}
+                    opacity={el.opacity ?? 1}
+                  />
+                  {el.label &&
+                    renderPill(el.label, avgX, avgY, {
+                      onClick: onLabelClick,
+                      placed: placedPills,
+                    })}
+                </g>
+              );
+            }
+
+            case "path": {
+              return (
+                <g key={idx}>
+                  <path
+                    d={el.d}
+                    className={cls}
+                    fill={el.fill ?? "none"}
+                    stroke={el.stroke ?? palette.accent}
+                    strokeWidth={el.strokeWidth ?? 3.5}
+                    strokeDasharray={el.dashed || el.animate === "flow" ? "10 6" : undefined}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={el.opacity ?? 1}
+                  />
+                  {el.label && (
+                    <text x="480" y="495" textAnchor="middle" fill="#cbd5e1" fontSize="13" fontWeight="700">
+                      {el.label}
+                    </text>
+                  )}
+                </g>
+              );
+            }
+
+            case "arrow": {
+              const markerIdx = arrowColors.indexOf(el.color);
+              const markerUrl = `url(#${uid}-m-${markerIdx >= 0 ? markerIdx : 0})`;
+              const d =
+                el.cx !== undefined && el.cy !== undefined
+                  ? `M ${el.x1} ${el.y1} Q ${el.cx} ${el.cy} ${el.x2} ${el.y2}`
+                  : `M ${el.x1} ${el.y1} L ${el.x2} ${el.y2}`;
+              const midX =
+                el.cx !== undefined
+                  ? 0.25 * el.x1 + 0.5 * el.cx + 0.25 * el.x2
+                  : (el.x1 + el.x2) / 2;
+              const midY =
+                el.cy !== undefined
+                  ? 0.25 * el.y1 + 0.5 * el.cy + 0.25 * el.y2
+                  : (el.y1 + el.y2) / 2;
+
+              return (
+                <g key={idx}>
+                  <path
+                    d={d}
+                    className={cls}
+                    fill="none"
+                    stroke={el.color}
+                    strokeWidth={el.strokeWidth ?? 3.5}
+                    strokeDasharray={el.dashed || el.animate === "flow" ? "9 6" : undefined}
+                    strokeLinecap="round"
+                    markerEnd={markerUrl}
+                    markerStart={el.bidirectional ? markerUrl : undefined}
+                  />
+                  {el.label &&
+                    renderPill(el.label, midX, midY - 18, {
+                      color: el.color,
+                      border: el.color,
+                      onClick: onLabelClick,
+                      placed: placedPills,
+                    })}
+                </g>
+              );
+            }
+
+            case "callout": {
+              return (
+                <g key={idx} className={cls}>
+                  {el.targetX !== undefined && el.targetY !== undefined && (
+                    <>
+                      <line
+                        x1={el.x}
+                        y1={el.y}
+                        x2={el.targetX}
+                        y2={el.targetY}
+                        stroke={el.color ?? "#94a3b8"}
+                        strokeWidth={1.6}
+                        strokeDasharray="4 4"
+                      />
+                      <circle cx={el.targetX} cy={el.targetY} r={4.5} fill={el.color ?? "#fbbf24"} />
+                    </>
+                  )}
+                  {renderPill(el.text, el.x, el.y, {
+                    color: el.color ?? "#fef3c7",
+                    bg: el.bg ?? "rgba(15, 23, 42, 0.92)",
+                    border: el.color ?? "rgba(245, 158, 11, 0.7)",
+                    onClick: onSelectLabel ? () => onSelectLabel(el.text) : undefined,
+                    placed: placedPills,
                   })}
-              </g>
-            );
+                </g>
+              );
+            }
           }
+        })
+      )}
 
-          case "callout": {
-            return (
-              <g key={idx} className={cls}>
-                {el.targetX !== undefined && el.targetY !== undefined && (
-                  <>
-                    <line
-                      x1={el.x}
-                      y1={el.y}
-                      x2={el.targetX}
-                      y2={el.targetY}
-                      stroke={el.color ?? "#94a3b8"}
-                      strokeWidth={1.6}
-                      strokeDasharray="4 4"
-                    />
-                    <circle cx={el.targetX} cy={el.targetY} r={4.5} fill={el.color ?? "#fbbf24"} />
-                  </>
-                )}
-                {renderPill(el.text, el.x, el.y, {
-                  color: el.color ?? "#fef3c7",
-                  bg: el.bg ?? "rgba(15, 23, 42, 0.92)",
-                  border: el.color ?? "rgba(245, 158, 11, 0.7)",
-                  onClick: onSelectLabel ? () => onSelectLabel(el.text) : undefined,
-                })}
-              </g>
-            );
-          }
-        }
-      })}
+      {badge &&
+        renderPill(badge, 480, 502, {
+          color: "#fef08a",
+          bg: "rgba(30, 41, 59, 0.96)",
+          border: "#f59e0b",
+          placed: placedPills,
+        })}
     </svg>
   );
 }

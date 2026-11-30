@@ -146,6 +146,60 @@ export const Diagram2DElementSchema = z.discriminatedUnion(
   ]
 );
 
+export const Diagram2DLayoutNodeSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).max(48),
+  color: ColorSchema.optional(),
+  icon: z.string().max(8).optional(),
+});
+
+export const Diagram2DLayoutEdgeSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.string().max(32).optional(),
+  dashed: z.boolean().optional(),
+});
+
+export const Diagram2DLayerItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).max(48),
+  value: z.string().max(24).optional(),
+  color: ColorSchema,
+});
+
+export const Diagram2DCompareSideSchema = z.object({
+  title: z.string().min(1).max(48),
+  color: ColorSchema,
+  points: z.array(z.string().min(1).max(80)).min(1).max(6),
+});
+
+export const Diagram2DLayoutElementSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("cycle"),
+    nodes: z.array(Diagram2DLayoutNodeSchema).min(2).max(8),
+    activeId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("layers"),
+    variant: z.enum(["concentric", "stacked"]).catch("stacked").optional(),
+    layers: z.array(Diagram2DLayerItemSchema).min(2).max(7),
+    activeId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("flow"),
+    direction: z.enum(["lr", "tb"]).catch("lr").optional(),
+    nodes: z.array(Diagram2DLayoutNodeSchema).min(2).max(7),
+    edges: z.array(Diagram2DLayoutEdgeSchema).max(12).optional(),
+    activeId: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal("compare"),
+    left: Diagram2DCompareSideSchema,
+    right: Diagram2DCompareSideSchema,
+    shared: z.array(z.string().min(1).max(60)).max(5).optional(),
+  }),
+]);
+
 export const Diagram2DSpecSchema = z
   .object({
     type: z.literal("diagram2d"),
@@ -154,22 +208,45 @@ export const Diagram2DSpecSchema = z
     subtitle: z.string().optional(),
     svg: z.string().max(18000).optional(),
     elements: z.array(Diagram2DElementSchema).max(60).optional(),
+    layout: Diagram2DLayoutElementSchema.optional(),
   })
   .refine(
-    (d) => Boolean((d.svg && d.svg.trim().length > 0) || (d.elements && d.elements.length > 0)),
-    { message: "diagram2d must include svg markup or elements" }
+    (d) =>
+      Boolean(
+        (d.svg && d.svg.trim().length > 0) ||
+          (d.elements && d.elements.length > 0) ||
+          d.layout
+      ),
+    { message: "diagram2d must include svg markup, elements, or layout" }
   );
 
 export const Scene3DObjectSchema = z.object({
   id: z.string().min(1),
   shape: z
-    .enum(["sphere", "box", "cylinder", "cone", "torus", "plane", "wedge", "tube"])
+    .enum([
+      "sphere",
+      "box",
+      "cylinder",
+      "cone",
+      "torus",
+      "plane",
+      "wedge",
+      "tube",
+      "wave",
+      "helix",
+      "grid",
+    ])
     .catch("sphere"),
   position: Vec3Schema,
   rotation: Vec3Schema.optional(),
   radius: z.number().optional(),
   scale: Vec3Schema.optional(),
   points: z.array(Vec3Schema).max(20).optional(),
+  amplitude: z.number().optional(),
+  frequency: z.number().optional(),
+  turns: z.number().optional(),
+  gridW: z.number().optional(),
+  gridH: z.number().optional(),
   color: ColorSchema,
   texture: z
     .enum(["solid", "earth", "sun", "banded", "metallic", "glass", "glow", "striped"])
@@ -257,12 +334,47 @@ export const QuestionSchema: z.ZodType<QuestionSchemaType> = z.lazy(() =>
   })
 );
 
+export const QuickCheckSchema = z.object({
+  prompt: LineSchema,
+  choices: z.tuple([LineSchema, LineSchema, LineSchema]),
+  correctIndex: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+  feedback: LineSchema,
+});
+
+export const VisualPatchSchema = z.object({
+  focusIds: z.array(z.string().min(1)).max(12).optional(),
+  dimOthers: z.boolean().optional(),
+  cameraHint: Vec3Schema.optional(),
+  badge: z.string().max(48).optional(),
+  layoutActiveId: z.string().max(48).optional(),
+});
+
+export const StepControlSchema = z.object({
+  kind: z.enum(["slider", "toggle"]),
+  label: LineSchema,
+  min: z.number().optional(),
+  max: z.number().optional(),
+  default: z.number().optional(),
+  unit: z.string().max(12).optional(),
+  onLabel: LineSchema.optional(),
+  offLabel: LineSchema.optional(),
+  defaultOn: z.boolean().optional(),
+  bind: z.object({
+    targetId: z.string().min(1),
+    property: z.enum(["rate", "opacity", "spin", "size", "active"]),
+  }),
+});
+
 export const LessonStepSchema = z.object({
   id: z.string().min(1),
-  visual: VisualSpecSchema,
+  visual: VisualSpecSchema.optional(),
+  visualPatch: VisualPatchSchema.optional(),
   say: LineSchema,
   facts: z.array(LineSchema).max(6).optional(),
   suggestedQuestions: z.array(LineSchema).max(4).optional(),
+  quickCheck: QuickCheckSchema.optional(),
+  focusPerSentence: z.array(z.array(z.string().min(1)).max(8)).max(6).optional(),
+  control: StepControlSchema.optional(),
 });
 
 export const ReteachSchema = z.object({
@@ -271,15 +383,21 @@ export const ReteachSchema = z.object({
   reask: LineSchema,
 });
 
-export const LessonSchema = z.object({
-  id: z.string().min(1),
-  topicId: z.string().min(1),
-  title: LineSchema,
-  steps: z.array(LessonStepSchema).min(3).max(6),
-  question: QuestionSchema.optional(),
-  reteach: z.tuple([ReteachSchema, ReteachSchema]).optional(),
-  source: z.enum(["library", "ai"]),
-});
+export const LessonSchema = z
+  .object({
+    id: z.string().min(1),
+    topicId: z.string().min(1),
+    title: LineSchema,
+    baseVisual: VisualSpecSchema.optional(),
+    steps: z.array(LessonStepSchema).min(3).max(6),
+    question: QuestionSchema.optional(),
+    reteach: z.tuple([ReteachSchema, ReteachSchema]).optional(),
+    source: z.enum(["library", "ai"]),
+  })
+  .refine(
+    (l) => Boolean(l.baseVisual) || l.steps.every((s) => Boolean(s.visual)),
+    { message: "Every step must have visual or lesson must provide baseVisual" }
+  );
 
 // ---------------------------------------------------------------------------
 // Sanitization & clamping
@@ -431,6 +549,11 @@ function clampScene3D(spec: Scene3DSpec): Scene3DSpec {
       radius: o.radius !== undefined ? clampNum(o.radius, 0.12, 2.5) : undefined,
       scale: o.scale ? clampVec3(o.scale, 5) : undefined,
       points: o.points?.slice(0, 16).map((p) => clampVec3(p, 6)),
+      amplitude: o.amplitude !== undefined ? clampNum(o.amplitude, 0.05, 2.0) : undefined,
+      frequency: o.frequency !== undefined ? clampNum(o.frequency, 0.3, 8.0) : undefined,
+      turns: o.turns !== undefined ? clampNum(o.turns, 0.5, 8.0) : undefined,
+      gridW: o.gridW !== undefined ? clampNum(o.gridW, 1, 10) : undefined,
+      gridH: o.gridH !== undefined ? clampInt(o.gridH, 2, 20) : undefined,
       label: o.label?.slice(0, 40),
       spin: o.spin !== undefined ? clampNum(o.spin, -5, 5) : undefined,
       orbitRadius:
@@ -548,6 +671,18 @@ export function validateLessonContent(
     step.suggestedQuestions?.forEach((q, qIdx) =>
       checkAllThree(q, `steps[${idx}].suggestedQuestions[${qIdx}]`)
     );
+    if (step.quickCheck) {
+      checkAllThree(step.quickCheck.prompt, `steps[${idx}].quickCheck.prompt`);
+      step.quickCheck.choices.forEach((c, cIdx) =>
+        checkAllThree(c, `steps[${idx}].quickCheck.choices[${cIdx}]`)
+      );
+      checkAllThree(step.quickCheck.feedback, `steps[${idx}].quickCheck.feedback`);
+    }
+    if (step.control) {
+      checkAllThree(step.control.label, `steps[${idx}].control.label`);
+      if (step.control.onLabel) checkAllThree(step.control.onLabel, `steps[${idx}].control.onLabel`);
+      if (step.control.offLabel) checkAllThree(step.control.offLabel, `steps[${idx}].control.offLabel`);
+    }
     for (const t of collectLineTexts(step.say)) {
       const sentences = countSentences(t);
       const wordCount = t.trim().split(/\s+/).length;
