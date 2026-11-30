@@ -56,6 +56,12 @@ export interface Strings {
     typeFieldLabel: string;
     askFieldLabel: string;
     keyFactsTitle: string;
+    tapToInterrupt: string;
+    no3dModelTitle: string;
+    no3dModelBody: string;
+    cancelBuild: string;
+    topicsLearnedOne: string;
+    topicsLearnedMany: string;
     micSteps: [string, string, string];
     buildStages: [string, string, string, string];
   };

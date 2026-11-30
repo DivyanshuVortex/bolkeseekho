@@ -2,7 +2,7 @@
 // components/ControlBar.tsx — Pause/Resume, Repeat, Next, plus Ask Doubt button (>=56px targets)
 
 import React from "react";
-import { MessageCircle, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
+import { Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 import { getPack } from "@/lib/i18n";
 import { Button } from "@/components/ui/Button";
 import type { CommandKind, Lang } from "@/lib/types";
@@ -12,7 +12,6 @@ export interface ControlBarProps {
   paused: boolean;
   onCommand: (cmd: CommandKind) => void;
   onResume: () => void;
-  onAskDoubt?: () => void;
 }
 
 export function ControlBar({
@@ -20,7 +19,6 @@ export function ControlBar({
   paused,
   onCommand,
   onResume,
-  onAskDoubt,
 }: ControlBarProps) {
   const ui = getPack(lang).ui;
 
@@ -64,18 +62,6 @@ export function ControlBar({
         <span>{ui.aage}</span>
         <SkipForward size={16} strokeWidth={2.2} aria-hidden />
       </Button>
-
-      {onAskDoubt && (
-        <Button
-          variant="primary"
-          tone="plum"
-          className="bks-control-btn bks-control-btn--ask"
-          onClick={onAskDoubt}
-        >
-          <MessageCircle size={16} strokeWidth={2.2} aria-hidden />
-          <span>{ui.askDoubt}</span>
-        </Button>
-      )}
     </div>
   );
 }

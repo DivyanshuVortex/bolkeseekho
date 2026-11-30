@@ -4,7 +4,7 @@
 // Supports BOTH sanitized vector SVG artwork (`spec.svg`) and structured primitives (`spec.elements`),
 // with ambient themed backdrops, gradients, Bezier curves, animated flow arrows, and interactive callouts.
 
-import React, { useId } from "react";
+import React, { useId, useMemo, useState } from "react";
 import type {
   DiagramAnim,
   Diagram2DElement,
@@ -13,6 +13,7 @@ import type {
   Diagram2DSpec,
   DiagramTheme,
   Scene3DSpec,
+  ZoomRegion,
 } from "@/lib/types";
 import { clampVisualSpec } from "@/lib/lessons/schema";
 
@@ -21,6 +22,21 @@ export interface Diagram2DProps {
   onSelectLabel?: (label: string) => void;
   activeLayoutId?: string;
   badge?: string;
+  zoomRegion?: ZoomRegion;
+}
+
+/** Compute clamped CSS transform for smooth step-by-step 2D focal zoom. */
+export function computeZoomTransform(zoomRegion?: ZoomRegion): string {
+  if (!zoomRegion || zoomRegion.scale <= 1.01) {
+    return "scale(1) translate(0%, 0%)";
+  }
+  const s = Math.max(1, Math.min(3.2, zoomRegion.scale));
+  const x = Math.max(0, Math.min(1, zoomRegion.x));
+  const y = Math.max(0, Math.min(1, zoomRegion.y));
+  const maxShiftPct = ((s - 1) / (2 * s)) * 100;
+  const tx = Math.max(-maxShiftPct, Math.min(maxShiftPct, (0.5 - x) * 100));
+  const ty = Math.max(-maxShiftPct, Math.min(maxShiftPct, (0.5 - y) * 100));
+  return `scale(${s.toFixed(3)}) translate(${tx.toFixed(2)}%, ${ty.toFixed(2)}%)`;
 }
 
 // ---------------------------------------------------------------------------
@@ -916,12 +932,19 @@ export function scene3dToDiagram2D(scene: Scene3DSpec): Diagram2DSpec {
   };
 }
 
-export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge }: Diagram2DProps) {
+export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge, zoomRegion }: Diagram2DProps) {
   const uid = useId().replace(/:/g, "");
-  const safeSpec = clampVisualSpec(spec) as Diagram2DSpec;
+  const safeSpec = useMemo(() => clampVisualSpec(spec) as Diagram2DSpec, [spec]);
   const palette = themeBackdrop(safeSpec.theme);
   const elems = safeSpec.elements ?? [];
   const placedPills: PillBox[] = [];
+  const svgMarkupNodes = useMemo(
+    () => (safeSpec.svg ? renderSvgMarkupToReact(safeSpec.svg, uid) : null),
+    [safeSpec, uid]
+  );
+  const [imgFailed, setImgFailed] = useState(false);
+  const showInternetImg = Boolean(safeSpec.imageUrl && !imgFailed);
+  const zoomTransform = computeZoomTransform(zoomRegion);
 
   const arrowColors = Array.from(
     new Set(
@@ -932,19 +955,54 @@ export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge }: Diagra
   );
 
   return (
-    <svg
-      viewBox="0 0 960 540"
-      width="100%"
-      height="100%"
-      role="img"
-      aria-label={safeSpec.title ?? "Interactive 2D educational diagram"}
+    <div
       style={{
         width: "100%",
         height: "100%",
+        overflow: "hidden",
         borderRadius: "0.9rem",
-        display: "block",
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
       }}
     >
+      <div
+        className="bks-zoom-viewport"
+        style={{
+          width: "100%",
+          height: "100%",
+          transform: zoomTransform,
+          transformOrigin: "50% 50%",
+        }}
+      >
+        {showInternetImg ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={safeSpec.imageUrl}
+            alt={safeSpec.title ?? "Educational diagram"}
+            onError={() => setImgFailed(true)}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
+        ) : (
+          <svg
+            viewBox="0 0 960 540"
+            width="100%"
+            height="100%"
+            role="img"
+            aria-label={safeSpec.title ?? "Interactive 2D educational diagram"}
+            style={{
+              width: "100%",
+              height: "100%",
+              borderRadius: "0.9rem",
+              display: "block",
+            }}
+          >
       <defs>
         <linearGradient id={`${uid}-bg`} x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor={palette.bgStart} />
@@ -1024,22 +1082,8 @@ export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge }: Diagra
       <rect x="0" y="0" width="960" height="540" rx="18" fill={`url(#${uid}-grid)`} />
       <rect x="0" y="0" width="960" height="540" rx="18" fill={`url(#${uid}-aura)`} />
 
-      {/* Title Bar */}
-      {safeSpec.title && (
-        <g>
-          <text x="480" y="34" textAnchor="middle" fill="#f8fafc" fontSize="20" fontWeight="800">
-            {safeSpec.title}
-          </text>
-          {safeSpec.subtitle && (
-            <text x="480" y="56" textAnchor="middle" fill="#94a3b8" fontSize="13" fontWeight="600">
-              {safeSpec.subtitle}
-            </text>
-          )}
-        </g>
-      )}
-
       {/* Custom Vector SVG Artwork */}
-      {safeSpec.svg && <g>{renderSvgMarkupToReact(safeSpec.svg, uid)}</g>}
+      {svgMarkupNodes && <g>{svgMarkupNodes}</g>}
 
       {/* Auto-Layout Macro (takes precedence over elements[] when present) */}
       {safeSpec.layout ? (
@@ -1284,6 +1328,9 @@ export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge }: Diagra
           border: "#f59e0b",
           placed: placedPills,
         })}
-    </svg>
+          </svg>
+        )}
+      </div>
+    </div>
   );
 }

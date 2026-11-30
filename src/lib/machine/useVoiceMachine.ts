@@ -52,10 +52,26 @@ export function useVoiceMachine() {
       event.type === "CHOICE_NEW_TOPIC" ||
       event.type === "GO_SLOWER" ||
       event.type === "TEXT_SUBMIT" ||
+      event.type === "ASK_SUBMIT" ||
+      event.type === "HOME" ||
+      event.type === "CANCEL_BUILD" ||
+      event.type === "CLOSE_ASK" ||
       event.type === "RETRY_MIC" ||
       event.type === "QUICK_CHECK_ANSWER"
     ) {
       notifyUserGesture();
+    }
+    // Cancel active TTS immediately whenever a new query or topic navigation starts
+    if (
+      event.type === "TEXT_SUBMIT" ||
+      event.type === "SELECT_TOPIC" ||
+      event.type === "ASK_SUBMIT" ||
+      event.type === "HOME" ||
+      event.type === "CHOICE_NEW_TOPIC" ||
+      event.type === "CANCEL_BUILD" ||
+      event.type === "CLOSE_ASK"
+    ) {
+      cancelTts();
     }
     rawDispatch(event);
   }, []);
@@ -360,10 +376,13 @@ export function useVoiceMachine() {
         }
 
         case "FETCH_UNDERSTAND": {
+          const controller = new AbortController();
+          cleanupRef.current.push(() => controller.abort());
           try {
             const resp = await fetch("/api/understand", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
               body: JSON.stringify({
                 utterance: eff.utterance,
                 lang: eff.lang,
@@ -371,18 +390,29 @@ export function useVoiceMachine() {
             });
             if (!resp.ok) throw new Error(String(resp.status));
             const data = await resp.json();
-            if (active) rawDispatch({ type: "UNDERSTAND_OK", result: data });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({
+                type: "UNDERSTAND_OK",
+                result: data,
+                requestId: eff.requestId,
+              });
+            }
           } catch {
-            if (active) rawDispatch({ type: "UNDERSTAND_FAIL" });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({ type: "UNDERSTAND_FAIL", requestId: eff.requestId });
+            }
           }
           break;
         }
 
         case "FETCH_LESSON": {
+          const controller = new AbortController();
+          cleanupRef.current.push(() => controller.abort());
           try {
             const resp = await fetch("/api/lesson", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
               body: JSON.stringify({
                 topicId: eff.topicId,
                 topicLabel: eff.topicLabel,
@@ -392,18 +422,29 @@ export function useVoiceMachine() {
             });
             if (!resp.ok) throw new Error(String(resp.status));
             const data = await resp.json();
-            if (active) rawDispatch({ type: "LESSON_OK", lesson: data.lesson });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({
+                type: "LESSON_OK",
+                lesson: data.lesson,
+                requestId: eff.requestId,
+              });
+            }
           } catch {
-            if (active) rawDispatch({ type: "LESSON_FAIL" });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({ type: "LESSON_FAIL", requestId: eff.requestId });
+            }
           }
           break;
         }
 
         case "FETCH_JUDGE": {
+          const controller = new AbortController();
+          cleanupRef.current.push(() => controller.abort());
           try {
             const resp = await fetch("/api/judge", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
               body: JSON.stringify({
                 lessonId: eff.lessonId,
                 question: eff.question,
@@ -413,18 +454,29 @@ export function useVoiceMachine() {
             });
             if (!resp.ok) throw new Error(String(resp.status));
             const data = await resp.json();
-            if (active) rawDispatch({ type: "JUDGE_OK", result: data });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({
+                type: "JUDGE_OK",
+                result: data,
+                requestId: eff.requestId,
+              });
+            }
           } catch {
-            if (active) rawDispatch({ type: "JUDGE_FAIL" });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({ type: "JUDGE_FAIL", requestId: eff.requestId });
+            }
           }
           break;
         }
 
         case "FETCH_ASK": {
+          const controller = new AbortController();
+          cleanupRef.current.push(() => controller.abort());
           try {
             const resp = await fetch("/api/ask", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
               body: JSON.stringify({
                 topicId: eff.topicId,
                 topicLabel: eff.topicLabel,
@@ -435,15 +487,18 @@ export function useVoiceMachine() {
             });
             if (!resp.ok) throw new Error(String(resp.status));
             const data = await resp.json();
-            if (active) {
+            if (active && !controller.signal.aborted) {
               rawDispatch({
                 type: "ASK_OK",
                 answer: data.answer,
                 visual: data.visual,
+                requestId: eff.requestId,
               });
             }
           } catch {
-            if (active) rawDispatch({ type: "ASK_FAIL" });
+            if (active && !controller.signal.aborted) {
+              rawDispatch({ type: "ASK_FAIL", requestId: eff.requestId });
+            }
           }
           break;
         }

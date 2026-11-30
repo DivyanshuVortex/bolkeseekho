@@ -28,7 +28,7 @@ export function MicButton({ state, lang, onTap, showHint = false }: MicButtonPro
     state === "listening"
       ? ui.listening
       : state === "speaking"
-      ? ui.speaking
+      ? ui.tapToInterrupt
       : state === "thinking"
       ? ui.thinking
       : state === "blocked"
@@ -75,12 +75,15 @@ export function MicButton({ state, lang, onTap, showHint = false }: MicButtonPro
               <span className="bks-mic-dot-2">•</span>
               <span className="bks-mic-dot-3">•</span>
             </span>
-          ) : state === "speaking" ? (
-            <Volume2 size={36} strokeWidth={2.2} aria-hidden />
           ) : state === "blocked" ? (
             <MicOff size={34} strokeWidth={2.2} aria-hidden />
           ) : (
             <Mic size={36} strokeWidth={2.2} aria-hidden />
+          )}
+          {state === "speaking" && (
+            <span className="bks-mic-speaking-badge" aria-hidden>
+              <Volume2 size={14} strokeWidth={2.4} />
+            </span>
           )}
         </button>
       </div>

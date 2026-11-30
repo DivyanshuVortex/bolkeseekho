@@ -10,6 +10,13 @@ import { answerCrossQuestionOffline } from "@/lib/answers/crossQuestions";
 import { checkSafety } from "@/lib/nlu/safety";
 import { generateJson, isAiConfigured, LlmError } from "@/lib/llm/adapter";
 import { buildCrossQuestionPrompt } from "@/lib/llm/prompts";
+import {
+  buildExternalScene3d,
+  mergeExternalAssetIntoVisual,
+  resolveExternalModelForInputs,
+  toExternalModelPromptInfo,
+} from "@/lib/assets/attachExternalScene3d";
+import type { ExternalAssetResult } from "@/lib/assets/resolveExternal3d";
 import { getClientIp, rateLimiter } from "@/lib/llm/rateLimit";
 import { getPack } from "@/lib/i18n";
 import type { Line, VisualSpec } from "@/lib/types";
@@ -38,6 +45,38 @@ const OutputSchema = z.object({
 });
 
 const BANNED_RE = /\b(galat|wrong|fail)\b|गलत|फेल/i;
+
+function stripUntrustedScene3dAssets(vis: VisualSpec): VisualSpec {
+  const cleanScene = (s: Extract<VisualSpec, { type: "scene3d" }>) => ({
+    ...s,
+    objects: s.objects.map((o) => ({
+      ...o,
+      assetUrl: undefined,
+      assetMeta: undefined,
+    })),
+  });
+  if (vis.type === "scene3d") return cleanScene(vis);
+  if (vis.type === "bundle") {
+    return { ...vis, scene3d: cleanScene(vis.scene3d) };
+  }
+  return vis;
+}
+
+function finalizeAskVisual(
+  rawVisual: unknown,
+  externalAsset: ExternalAssetResult
+): VisualSpec | undefined {
+  const parsed = rawVisual ? VisualSpecSchema.safeParse(rawVisual) : null;
+  const cleaned = parsed?.success
+    ? clampVisualSpec(stripUntrustedScene3dAssets(parsed.data))
+    : undefined;
+  if (externalAsset.found && externalAsset.assetUrl) {
+    return cleaned
+      ? mergeExternalAssetIntoVisual(cleaned, externalAsset)
+      : buildExternalScene3d(externalAsset);
+  }
+  return cleaned;
+}
 
 export async function POST(req: Request): Promise<Response> {
   let body: z.infer<typeof RequestSchema>;
@@ -77,11 +116,20 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
+    // Query external 3D repositories BEFORE invoking AI for 3D geometry.
+    const externalAsset = await resolveExternalModelForInputs(
+      body.question,
+      body.topicLabel,
+      body.topicId?.replace(/[-_]+/g, " ")
+    );
+    const externalModel = toExternalModelPromptInfo(externalAsset, body.topicLabel);
+
     const prompt = buildCrossQuestionPrompt({
       topicLabel: body.topicLabel,
       question: body.question,
       lang: body.lang,
       history: body.history,
+      externalModel,
     });
     const raw = await generateJson({ ...prompt, timeoutMs: ASK_TIMEOUT_MS });
     const parsed = OutputSchema.parse(raw);
@@ -102,21 +150,16 @@ export async function POST(req: Request): Promise<Response> {
       });
       const retryParsed = OutputSchema.parse(retryRaw);
       if (retryParsed.answer.en?.trim() && !hasHinglishLeak(retryParsed.answer.en)) {
-        const rv = retryParsed.visual ? VisualSpecSchema.safeParse(retryParsed.visual) : null;
         return Response.json({
           answer: retryParsed.answer,
-          visual: rv?.success ? clampVisualSpec(rv.data) : undefined,
+          visual: finalizeAskVisual(retryParsed.visual, externalAsset),
           source: "ai",
         });
       }
     }
 
     const answer: Line = parsed.answer;
-    const parsedVisual = parsed.visual
-      ? VisualSpecSchema.safeParse(parsed.visual)
-      : null;
-    const visual: VisualSpec | undefined =
-      parsedVisual?.success ? clampVisualSpec(parsedVisual.data) : undefined;
+    const visual = finalizeAskVisual(parsed.visual, externalAsset);
 
     return Response.json({ answer, visual, source: "ai" });
   } catch {

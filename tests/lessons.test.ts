@@ -14,9 +14,9 @@ import {
 describe("Showcase library lessons validation (2 showcases)", () => {
   const lessons = Object.values(LIBRARY_LESSONS);
 
-  it("keeps exactly 2 built-in showcase lessons (fractions and solar-system)", () => {
+  it("keeps exactly 2 built-in showcase lessons (robotics and solar-system)", () => {
     expect(lessons.length).toBe(2);
-    expect(LIBRARY_LESSONS.fractions).toBeDefined();
+    expect(LIBRARY_LESSONS.robotics).toBeDefined();
     expect(LIBRARY_LESSONS["solar-system"]).toBeDefined();
   });
 
@@ -36,7 +36,7 @@ describe("Showcase library lessons validation (2 showcases)", () => {
   }
 
   it("rejects banned words like 'galat' or 'wrong' and detects Hinglish leak in English mode", () => {
-    const bad = structuredClone(LIBRARY_LESSONS.fractions!);
+    const bad = structuredClone(LIBRARY_LESSONS.robotics!);
     bad.steps[0]!.say.roman = "Yeh galat hai.";
     const errors = validateLessonContent(bad);
     expect(errors.some((e) => e.includes("banned word"))).toBe(true);

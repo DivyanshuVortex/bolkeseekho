@@ -1,33 +1,27 @@
 // lessons/index.ts — showcase registry (only 2 showcase topics; all others are AI-generated)
 
 import type { Lesson, TopicMeta } from "@/lib/types";
-import { fractionsLesson } from "@/lib/lessons/library/fractions";
+import { roboticsLesson } from "@/lib/lessons/library/robotics";
 import { solarSystemLesson } from "@/lib/lessons/library/solarSystem";
 
 export const TOPICS: TopicMeta[] = [
   {
-    id: "fractions",
-    icon: "🍕",
+    id: "robotics",
+    icon: "🤖",
     title: {
-      hi: "भिन्न (Fractions)",
-      roman: "Fractions",
-      en: "Fractions",
+      hi: "रोबोटिक्स (How Robots Work)",
+      roman: "How Robots Work",
+      en: "How Robots Work",
     },
     aliases: [
-      "fraction",
-      "fractions",
-      "frakshan",
-      "farakshan",
-      "frekshan",
-      "bhinn",
-      "भिन्न",
-      "hissa",
-      "tukde",
-      "numerator",
-      "denominator",
-      "ansh",
-      "ek chauthai",
-      "pizza ke tukde",
+      "robot",
+      "robots",
+      "robotics",
+      "रोबोट",
+      "रोबोटिक्स",
+      "how robots work",
+      "robot kaise kaam karta hai",
+      "sensors and actuators",
     ],
   },
   {
@@ -49,7 +43,7 @@ export const TOPICS: TopicMeta[] = [
 ];
 
 export const LIBRARY_LESSONS: Record<string, Lesson> = {
-  fractions: fractionsLesson,
+  robotics: roboticsLesson,
   "solar-system": solarSystemLesson,
 };
 

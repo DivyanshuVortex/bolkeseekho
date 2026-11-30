@@ -48,19 +48,32 @@ export const solarSystemLesson: Lesson = {
           theme: "space",
           title: "The Sun: Gravity & Heat Source",
           objects: [
-            { id: "sun", shape: "sphere", position: [0, 0, 0], radius: 1.25, color: "#fbbf24", texture: "sun", label: "Sun (15M °C Core)", spin: 0.4 },
-            { id: "flare-ring", shape: "torus", position: [0, 0, 0], rotation: [1.1, 0.3, 0], radius: 1.75, color: "#f97316", spin: 0.5 },
-            { id: "merc-tiny", shape: "sphere", position: [2.4, 0.1, 0], radius: 0.16, color: "#cbd5e1", orbitRadius: 2.4, orbitSpeed: 1.1, label: "Orbiting Planet" },
+            { id: "sun", shape: "sphere", position: [0, 0, 0], radius: 1.25, color: "#fbbf24", texture: "sun", label: "Sun (Core Star)", spin: 0.35 },
+            { id: "earth-tiny", shape: "sphere", position: [2.85, 0, 0], radius: 0.24, color: "#38bdf8", texture: "earth", orbitRadius: 2.85, orbitSpeed: 0.85, spin: 0.8, label: "Earth" },
           ],
           particles: [
-            { kind: "spark", origin: [0, 0, 0], spread: 2.1, color: "#fde047", count: 16 },
+            { kind: "spark", origin: [0, 0, 0], spread: 1.75, color: "#fde047", count: 14 },
           ],
         },
       },
+      visualPatch: {
+        zoomRegion: { x: 0.5, y: 0.54, scale: 1.55 },
+        badge: "Step 1: The Sun",
+      },
       say: {
-        hi: "हमारे solar system के केंद्र में सूरज है, जो पूरे सौरमंडल का 99.8% द्रव्यमान रखता है और अपनी gravity से सभी ग्रहों को बाँधता है। इसके अंदर हाइड्रोजन गैस के जुड़ने से विशाल गर्मी और रोशनी पैदा होती है।",
-        roman: "Hamare solar system ke center mein Suraj hai, jo poore system ka 99.8% mass rakhta hai aur gravity se sabhi planets ko baandhta hai. Iske andar Hydrogen se Helium banne par zabardast garmi aur light milti hai.",
-        en: "At the center of our solar system sits the Sun, holding 99.8% of all mass and anchoring every planet with gravity. Inside its 15-million-degree core, hydrogen fuses into helium to power light and heat.",
+        hi: "हमारे solar system के केंद्र में सूरज है, जो 99.8% द्रव्यमान रखकर अपनी gravity से सभी ग्रहों को बाँधता है। इसके अंदर हाइड्रोजन से हीलियम बनकर विशाल गर्मी और रोशनी पैदा होती है।",
+        roman: "Hamare solar system ke center mein Suraj hai, jo 99.8% mass rakhta hai aur gravity se sabhi planets ko baandhta hai. Iske andar Hydrogen se Helium banne par garmi aur light milti hai.",
+        en: "At the center of our solar system sits the Sun, holding 99.8% of all mass and anchoring every planet with gravity. Inside its core, hydrogen fuses into helium to release heat and light.",
+      },
+      focusPerSentence: [["sun"], ["sun", "earth-tiny", "parker-probe"]],
+      control: {
+        kind: "slider",
+        label: { hi: "सूरज की ऊर्जा (Solar Flares)", roman: "Solar Flare Rate", en: "Solar Flare Activity" },
+        min: 0,
+        max: 100,
+        default: 65,
+        unit: "%",
+        bind: { targetId: "sun", property: "rate" },
       },
       facts: [
         { hi: "सूरज एक G-type पीला तारा है जो करीब 4.6 अरब साल पुराना है।", roman: "Suraj ek G-type yellow dwarf star hai jo lagbhag 4.6 billion saal purana hai.", en: "The Sun is a yellow dwarf star roughly 4.6 billion years old." },
@@ -100,10 +113,33 @@ export const solarSystemLesson: Lesson = {
           ],
         },
       },
+      visualPatch: {
+        zoomRegion: { x: 0.48, y: 0.54, scale: 1.38 },
+        badge: "Step 2: Inner Planets",
+      },
       say: {
-        hi: "पहले चार ग्रह — Mercury, Venus, Earth और Mars — छोटे और चट्टानी हैं। बुध सबसे पास होने के बावजूद शुक्र सबसे गर्म है, क्योंकि शुक्र के घने बादल गर्मी रोक लेते हैं।",
+        hi: "पहले चार ग्रह — Mercury, Venus, Earth और Mars — छोटे और चट्टानी हैं। बुध सबसे पास होने पर भी शुक्र सबसे गर्म है क्योंकि उसके घने बादल गर्मी रोक लेते हैं।",
         roman: "Pehle chaar grah — Mercury, Venus, Earth aur Mars — chhote aur rocky hain. Mercury sabse paas hai, par Venus sabse garam hai kyunki uske ghane baadal heat rok lete hain.",
-        en: "The first four planets — Mercury, Venus, Earth, and Mars — are small, rocky worlds. Even though Mercury is closest to the Sun, Venus is hottest because its thick clouds trap heat like a blanket.",
+        en: "The first four planets — Mercury, Venus, Earth, and Mars — are small, rocky worlds. Even though Mercury is closest to the Sun, Venus is hottest because its thick clouds trap heat.",
+      },
+      focusPerSentence: [["merc", "venus", "earth", "mars"], ["venus"]],
+      quickCheck: {
+        prompt: {
+          hi: "सबसे गर्म ग्रह कौन-सा है?",
+          roman: "Sabse garam grah kaunsa hai?",
+          en: "Which planet is the hottest in our solar system?",
+        },
+        choices: [
+          { hi: "Mercury (बुध)", roman: "Mercury", en: "Mercury" },
+          { hi: "Venus (शुक्र)", roman: "Venus", en: "Venus" },
+          { hi: "Mars (मंगल)", roman: "Mars", en: "Mars" },
+        ],
+        correctIndex: 1,
+        feedback: {
+          hi: "सही जवाब! Venus के घने CO₂ बादल heat को बाहर नहीं जाने देते।",
+          roman: "Sahi jawab! Venus ke thick CO2 clouds heat ko trap kar lete hain.",
+          en: "Correct! Venus's thick CO2 clouds trap heat in a runaway greenhouse effect.",
+        },
       },
       facts: [
         { hi: "Mercury पर हवा न होने के कारण दिन में +430°C गर्मी और रात में -180°C ठंड होती है।", roman: "Mercury par hawa na hone se din mein +430°C aur raat mein -180°C ho jaata hai.", en: "Mercury has no atmosphere, swinging from +430 °C by day to -180 °C at night." },
@@ -142,11 +178,16 @@ export const solarSystemLesson: Lesson = {
           ],
         },
       },
-      say: {
-        hi: "मंगल के बाद Asteroid Belt है, और उसके पार चार विशाल बाहरी ग्रह हैं — Jupiter और Saturn गैस के बने हैं, जबकि Uranus और Neptune बर्फीले हैं। इनमें Jupiter सबसे बड़ा और Saturn सुंदर छल्लों वाला है।",
-        roman: "Mars ke baad Asteroid Belt hai, aur uske paar chaar vishaal planets hain — Jupiter aur Saturn gas giants hain, jabki Uranus aur Neptune ice giants hain. Jupiter sabse bada hai aur Saturn ke rings ice aur rock se bane hain.",
-        en: "Beyond Mars lies the rocky Asteroid Belt, followed by four outer giants: Jupiter and Saturn made mostly of gas, and Uranus and Neptune made of freezing ices. Jupiter is the largest, while Saturn shines with wide icy rings.",
+      visualPatch: {
+        zoomRegion: { x: 0.52, y: 0.55, scale: 1.35 },
+        badge: "Step 3: Outer Giants",
       },
+      say: {
+        hi: "मंगल के बाद Asteroid Belt है, और उसके पार चार विशाल बाहरी ग्रह — Jupiter, Saturn, Uranus और Neptune हैं। इनमें Jupiter सबसे बड़ा और Saturn सुंदर बर्फीले छल्लों वाला है।",
+        roman: "Mars ke baad Asteroid Belt hai, aur uske paar chaar giant planets — Jupiter, Saturn, Uranus aur Neptune hain. Jupiter sabse bada hai aur Saturn ke rings ice aur rock se bane hain.",
+        en: "Beyond the Asteroid Belt orbit four giant outer worlds: Jupiter and Saturn made of gas, plus Uranus and Neptune made of freezing ices. Jupiter is the biggest, while Saturn shines with wide icy rings.",
+      },
+      focusPerSentence: [["jupiter", "saturn", "uranus", "neptune"], ["jupiter", "saturn"]],
       facts: [
         { hi: "Jupiter का 'Great Red Spot' एक विशाल तूफ़ान है जो सदियों से चल रहा है।", roman: "Jupiter ka 'Great Red Spot' ek massive storm hai jo Earth se bhi bada hai.", en: "Jupiter's Great Red Spot is a raging hurricane larger than planet Earth." },
         { hi: "Saturn इतना हल्का (low density) है कि एक बड़े पानी के टब में तैर सकता है!", roman: "Saturn ki density paani se bhi kam hai — agar itna bada tub ho toh float kar sake!", en: "Saturn is less dense than water, with bright rings made of billions of ice chunks." },
@@ -184,10 +225,33 @@ export const solarSystemLesson: Lesson = {
           ],
         },
       },
+      visualPatch: {
+        zoomRegion: { x: 0.54, y: 0.56, scale: 1.42 },
+        badge: "Step 4: Sizes",
+      },
       say: {
-        hi: "आकार की तुलना करें तो Mercury सबसे छोटा और Earth के लगभग 11 गुना चौड़ा Jupiter सबसे बड़ा ग्रह है। वहीं हमारा सूरज इन सबसे भी विशाल है — वह धरती से 109 गुना चौड़ा है।",
-        roman: "Size compare karein toh Mercury sabse chhota aur Earth se 11 guna chauda Jupiter sabse bada planet hai. Lekin Suraj in sabse bhi huge hai — Earth se lagbhag 109 guna chauda!",
-        en: "Comparing sizes shows Mercury is the smallest planet while Jupiter is the giant, spanning 11 Earths wide. Yet even Jupiter is dwarfed by the Sun, which is 109 times wider than Earth.",
+        hi: "आकार की तुलना करें तो Mercury सबसे छोटा और Earth से 11 गुना चौड़ा Jupiter सबसे बड़ा ग्रह है। वहीं सूरज इन सबसे भी विशाल है — वह धरती से 109 गुना चौड़ा है।",
+        roman: "Size compare karein toh Mercury sabse chhota aur Earth se 11 guna chauda Jupiter sabse bada planet hai. Lekin Suraj in sabse bhi huge hai — Earth se 109 guna chauda!",
+        en: "Comparing sizes shows Mercury is the smallest planet while Jupiter is the giant, 11 Earths wide. Yet even Jupiter is dwarfed by the Sun, which spans 109 Earths across.",
+      },
+      focusPerSentence: [["merc", "jupiter"], ["earth", "jupiter"]],
+      quickCheck: {
+        prompt: {
+          hi: "सौरमंडल का सबसे बड़ा ग्रह कौन-सा है?",
+          roman: "Solar system ka sabse bada planet kaunsa hai?",
+          en: "Which is the largest planet in our solar system?",
+        },
+        choices: [
+          { hi: "Saturn (शनि)", roman: "Saturn", en: "Saturn" },
+          { hi: "Jupiter (बृहस्पति)", roman: "Jupiter", en: "Jupiter" },
+          { hi: "Earth (पृथ्वी)", roman: "Earth", en: "Earth" },
+        ],
+        correctIndex: 1,
+        feedback: {
+          hi: "बिल्कुल सही! Jupiter में 1,300 से ज़्यादा पृथ्वियाँ समा सकती हैं।",
+          roman: "Bilkul sahi! Jupiter ke andar 1,300 se zyada Earths fit ho sakti hain.",
+          en: "Spot on! Jupiter is so huge that over 1,300 Earths could fit inside it.",
+        },
       },
       facts: [
         { hi: "छोटे से बड़े क्रम में: Mercury < Mars < Venus < Earth < Neptune < Uranus < Saturn < Jupiter।", roman: "Size order: Mercury < Mars < Venus < Earth < Neptune < Uranus < Saturn < Jupiter.", en: "Size order (smallest to biggest): Mercury, Mars, Venus, Earth, Neptune, Uranus, Saturn, Jupiter." },
@@ -222,10 +286,24 @@ export const solarSystemLesson: Lesson = {
           ],
         },
       },
+      visualPatch: {
+        zoomRegion: { x: 0.45, y: 0.52, scale: 1.5 },
+        badge: "Step 5: Earth & Moon",
+      },
       say: {
-        hi: "हमारी पृथ्वी तीसरे नंबर पर 'Goldilocks Zone' में है — न ज़्यादा गर्म, न ज़्यादा ठंडी, इसलिए यहाँ तरल पानी, ऑक्सीजन भरी हवा और जीवन है। पृथ्वी का इकलौता प्राकृतिक उपग्रह चाँद समुद्र में ज्वार-भाटा यानी tides लाता है।",
-        roman: "Hamari Earth teesre number par 'Goldilocks Zone' mein hai — na zyada garam, na zyada thandi — isliye yahan liquid water, oxygen aur life hai. Earth ka natural satellite Moon oceans mein tides laata hai.",
-        en: "Earth sits in the third spot inside the Sun's 'Goldilocks Zone' — neither too hot nor too frozen — allowing liquid oceans and oxygen-rich air to support life. Its single Moon pulls on Earth's oceans to create daily tides.",
+        hi: "हमारी पृथ्वी तीसरे नंबर पर 'Goldilocks Zone' में है जहाँ तरल पानी, हवा और जीवन संभव है। इसका प्राकृतिक उपग्रह चाँद समुद्र में ज्वार-भाटा यानी tides लाता है।",
+        roman: "Hamari Earth teesre number par 'Goldilocks Zone' mein hai jahan liquid water, hawa aur life hai. Earth ka natural satellite Moon oceans mein tides laata hai.",
+        en: "Earth sits third inside the Sun's 'Goldilocks Zone' with liquid oceans and breathable air for life. Its Moon pulls gently on the oceans to create daily tides.",
+      },
+      focusPerSentence: [["earth", "atmo"], ["moon", "apollo-lm"]],
+      control: {
+        kind: "slider",
+        label: { hi: "पृथ्वी के घूमने की गति", roman: "Earth Spin Speed", en: "Earth Rotation Speed" },
+        min: 0,
+        max: 100,
+        default: 50,
+        unit: "%",
+        bind: { targetId: "earth", property: "spin" },
       },
       facts: [
         { hi: "पृथ्वी की सतह का 71% भाग पानी से ढका है, इसलिए यह अंतरिक्ष से नीली (Blue Planet) दिखती है।", roman: "Earth ki 71% surface paani se dhaki hai, isliye ise Blue Planet kehte hain.", en: "Water covers 71% of Earth's surface, earning it the name 'The Blue Planet'." },
@@ -251,11 +329,16 @@ export const solarSystemLesson: Lesson = {
         },
         scene3d: FULL_SOLAR_ORBIT_3D("Full 8-Planet Orbiting System"),
       },
-      say: {
-        hi: "पृथ्वी का अपनी धुरी पर 24 घंटे में घूमना दिन और रात बनाता है, जबकि 23.5° झुकाव के साथ सूरज की 365 दिन की परिक्रमा से मौसम बदलते हैं। हर ग्रह की सूरज से दूरी के हिसाब से उसका साल अलग लंबाई का होता है।",
-        roman: "Earth ka apni axis par 24 hours mein ghoomna din aur raat banata hai, jabki 23.5° tilt ke saath Suraj ke charon taraf 365 din ki orbit se seasons badalte hain!",
-        en: "Earth spins once every 24 hours to create day and night, and takes 365 days on a 23.5-degree tilted orbit around the Sun to give us changing seasons. Planets farther from the Sun take many Earth years to finish one orbit.",
+      visualPatch: {
+        zoomRegion: { x: 0.68, y: 0.54, scale: 1.45 },
+        badge: "Step 6: Orbits & Seasons",
       },
+      say: {
+        hi: "पृथ्वी का अपनी धुरी पर 24 घंटे में घूमना दिन और रात बनाता है। 23.5° झुकाव के साथ सूरज की 365 दिन की परिक्रमा से मौसम बदलते हैं।",
+        roman: "Earth ka apni axis par 24 hours mein ghoomna din aur raat banata hai. 23.5° tilt ke saath Suraj ki 365 din ki orbit se seasons badalte hain!",
+        en: "Earth spins once every 24 hours to create day and night. Its 365-day orbit on a 23.5-degree tilt creates our four seasons.",
+      },
+      focusPerSentence: [["earth"], ["sun", "jupiter", "saturn", "neptune"]],
       facts: [
         { hi: "Rotation (अपनी धुरी पर घूमना): 24 घंटे = 1 दिन और रात।", roman: "Rotation (axis spin): 24 hours mein poora hota hai = Day & Night.", en: "Rotation on its axis takes 24 hours, giving us Day and Night." },
         { hi: "Revolution (सूरज की परिक्रमा): 365 दिन और 6 घंटे = 1 साल (हर 4 साल में Leap Year!)।", roman: "Revolution (Sun orbit): 365 days 6 hours = 1 Year (4 saal mein Leap Year!).", en: "Revolution around the Sun takes 365.25 days, adding a Leap Day every 4 years." },

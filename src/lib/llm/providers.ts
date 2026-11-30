@@ -62,31 +62,44 @@ export async function callProvider(opts: {
 
       const generationConfig: Record<string, unknown> = {
         responseMimeType: "application/json",
-        maxOutputTokens: 8192,
+        maxOutputTokens: 16384,
       };
       if (opts.responseSchema) {
         generationConfig.responseSchema = opts.responseSchema;
       }
 
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": opts.config.apiKey,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: opts.system }] },
-          contents: [{ role: "user", parts: [{ text: opts.user }] }],
-          generationConfig,
-        }),
+      const bodyJson = JSON.stringify({
+        systemInstruction: { parts: [{ text: opts.system }] },
+        contents: [{ role: "user", parts: [{ text: opts.user }] }],
+        generationConfig,
       });
+
+      const doGeminiFetch = () =>
+        fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": opts.config.apiKey,
+          },
+          signal: controller.signal,
+          body: bodyJson,
+        });
+
+      let resp = await doGeminiFetch();
+      if (resp.status === 503) {
+        await new Promise((r) => setTimeout(r, 900));
+        resp = await doGeminiFetch();
+      }
 
       if (resp.status === 429) {
         throw new LlmError("rate_limited", "Gemini rate limited");
       }
       if (!resp.ok) {
-        throw new LlmError("upstream", `Gemini HTTP ${resp.status}`);
+        const detail = await resp.text().catch(() => "");
+        throw new LlmError(
+          "upstream",
+          `Gemini HTTP ${resp.status}: ${detail.slice(0, 240)}`
+        );
       }
 
       const data = (await resp.json()) as {

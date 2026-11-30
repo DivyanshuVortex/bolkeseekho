@@ -4,26 +4,30 @@
 import React, { useState, useCallback, useEffect } from "react";
 import {
   ArrowLeft,
+  BookOpen,
   Box,
-  Flame,
+  ChevronRight,
   Globe,
   Home,
   Keyboard,
   MessageCircle,
   RotateCcw,
+  Send,
   Shapes,
-  SlidersHorizontal,
   Sparkles,
+  Volume2,
   VolumeX,
   WifiOff,
   Zap,
 } from "lucide-react";
-import { getPack, showLine } from "@/lib/i18n";
+import { fmt, getPack, showLine } from "@/lib/i18n";
+import { isTtsMuted, setTtsMuted } from "@/lib/voice/tts";
 import { TOPICS } from "@/lib/lessons";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Field } from "@/components/ui/Field";
 import { renderVisual, ThreeSceneLazy } from "@/components/visuals/registry";
+import { detectDeviceCapability, type DeviceCapability } from "@/lib/visuals/capability";
 import { MicButton, type MicVisualState } from "@/components/MicButton";
 import { LiveTranscript } from "@/components/LiveTranscript";
 import { Caption } from "@/components/Caption";
@@ -151,9 +155,43 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
   const { phase, context: ctx } = state;
   const [showLangPicker, setShowLangPicker] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
-  const [renderMode, setRenderMode] = useState<"3d" | "2d">("3d");
-  const [askInput, setAskInput] = useState("");
+  const [isMuted, setIsMuted] = useState<boolean>(() => isTtsMuted());
+  const [deviceCap, setDeviceCap] = useState<DeviceCapability>({
+    tier: "low",
+    can3d: false,
+    reason: "pending",
+  });
+  const [userModeOverride, setUserModeOverride] = useState<"3d" | "2d" | null>(null);
+  const renderMode: "3d" | "2d" =
+    deviceCap.can3d ? (userModeOverride ?? "3d") : "2d";
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setDeviceCap(detectDeviceCapability());
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const askKey = `${ctx.lesson?.id ?? ""}-${ctx.topic?.id ?? ""}-${ctx.activeRequestId}`;
+  const [askDraft, setAskDraft] = useState<{ key: string; text: string }>({
+    key: askKey,
+    text: "",
+  });
+  const askInput = askDraft.key === askKey ? askDraft.text : "";
+  const setAskInput = useCallback(
+    (updater: string | ((prev: string) => string)) => {
+      setAskDraft((prev) => {
+        const base = prev.key === askKey ? prev.text : "";
+        const next = typeof updater === "function" ? updater(base) : updater;
+        return { key: askKey, text: next };
+      });
+    },
+    [askKey]
+  );
+
   const [buildTick, setBuildTick] = useState(0);
+  const totalSteps = ctx.lesson?.steps.length ?? 0;
+  const activeStep = ctx.lesson?.steps[ctx.stepIndex];
 
   useEffect(() => {
     if (phase !== "BUILD" && phase !== "ASK_FETCHING") return;
@@ -168,10 +206,10 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
 
   const handleSelectVisualLabel = useCallback((label: string) => {
     setAskInput((prev) => (prev.trim() ? prev : `Explain ${label}`));
-  }, []);
+  }, [setAskInput]);
 
   const handleWebglFallback = useCallback(() => {
-    // ThreeScene switches internally to Three.js Software 3D Canvas; keep 3D active!
+    // ThreeScene switches internally to its built-in Software 3D Canvas; keep 3D active.
   }, []);
 
   const lang = ctx.activeLang;
@@ -219,25 +257,23 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
 
   const canCrossQuestion = Boolean(activeVisual || ctx.lesson);
 
-  const totalSteps = ctx.lesson?.steps.length ?? 0;
-  const activeStep = ctx.lesson?.steps[ctx.stepIndex];
-  const stepControl = activeStep?.control;
-  const controlKey = `${ctx.lesson?.id ?? "none"}-${ctx.stepIndex}`;
-  const defaultCtrlVal = stepControl
-    ? stepControl.kind === "toggle"
-      ? (stepControl.defaultOn ?? true)
-        ? 1
-        : 0
-      : stepControl.default ?? ((stepControl.min ?? 0) + (stepControl.max ?? 100)) / 2
-    : 1;
-  const [controlState, setControlState] = useState<{ key: string; value: number }>({
-    key: controlKey,
-    value: defaultCtrlVal,
-  });
-  const controlValue =
-    controlState.key === controlKey ? controlState.value : defaultCtrlVal;
-  const setControlValue = (v: number) =>
-    setControlState({ key: controlKey, value: v });
+  const isSpaceStage =
+    (activeVisual?.spec.type === "scene3d" &&
+      (activeVisual.spec.theme ?? "studio") === "space") ||
+    (!activeVisual &&
+      !ctx.conceptFallback &&
+      !ctx.lesson &&
+      phase !== "TOPIC_GRID" &&
+      phase !== "BUILD" &&
+      phase !== "ERROR_RECOVERABLE" &&
+      phase !== "UNSUPPORTED" &&
+      phase !== "NO_MIC_HELP" &&
+      renderMode === "3d");
+
+  const topicsBadgeText =
+    ctx.topicsExploredCount === 1
+      ? ui.topicsLearnedOne
+      : fmt(ui.topicsLearnedMany, { n: String(ctx.topicsExploredCount) });
 
   const showStepProgress =
     totalSteps > 0 &&
@@ -274,45 +310,69 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           {ctx.topicsExploredCount >= 1 && (
             <span
               className="bks-header-pill bks-header-pill--streak"
-              title={
-                lang === "en"
-                  ? `${ctx.topicsExploredCount} topics explored`
-                  : `${ctx.topicsExploredCount} topics seekhe`
-              }
-              aria-label={
-                lang === "en"
-                  ? `${ctx.topicsExploredCount} topics explored`
-                  : `${ctx.topicsExploredCount} topics seekhe`
-              }
+              title={topicsBadgeText}
+              aria-label={topicsBadgeText}
             >
-              <Flame size={15} strokeWidth={2.2} aria-hidden />
-              <span>{ctx.topicsExploredCount}</span>
-              <span className="bks-header-label">
-                {ctx.topicsExploredCount === 1 ? "topic" : "topics"}
-              </span>
+              <BookOpen size={15} strokeWidth={2.2} aria-hidden />
+              <span className="bks-header-label">{topicsBadgeText}</span>
             </span>
           )}
         </div>
 
         <div className="bks-header-group">
-          {/* 3D / 2D SVG Toggle */}
+          {/* Mute / Unmute Voice Agent */}
           <Chip
-            active={renderMode === "3d"}
-            className={`bks-header-pill ${
-              renderMode === "3d" ? "bks-header-pill--active" : ""
-            }`}
-            onClick={() => setRenderMode((m) => (m === "3d" ? "2d" : "3d"))}
-            aria-label="Toggle 3D or 2D visuals"
+            active={isMuted}
+            aria-pressed={isMuted}
+            className={`bks-header-pill ${isMuted ? "bks-header-pill--active" : ""}`}
+            onClick={() => {
+              const next = !isMuted;
+              setIsMuted(next);
+              setTtsMuted(next);
+            }}
+            aria-label={isMuted ? "Unmute voice tutor" : "Mute voice tutor"}
+            title={isMuted ? "Unmute Aya voice" : "Mute Aya voice"}
           >
-            {renderMode === "3d" ? (
-              <Box size={16} strokeWidth={2.2} aria-hidden />
+            {isMuted ? (
+              <VolumeX size={16} strokeWidth={2.2} aria-hidden />
             ) : (
-              <Shapes size={16} strokeWidth={2.2} aria-hidden />
+              <Volume2 size={16} strokeWidth={2.2} aria-hidden />
             )}
-            <span className="bks-header-label">
-              {renderMode === "3d" ? "3D" : "2D"}
-            </span>
+            <span className="bks-header-label">{isMuted ? "Muted" : "Voice"}</span>
           </Chip>
+
+          {/* 3D / 2D Adaptive Toggle (locked to 2D on low-config devices) */}
+          {deviceCap.can3d ? (
+            <Chip
+              active={renderMode === "3d"}
+              aria-pressed={renderMode === "3d"}
+              className={`bks-header-pill ${
+                renderMode === "3d" ? "bks-header-pill--active" : ""
+              }`}
+              onClick={() =>
+                setUserModeOverride((m) => ((m ?? "3d") === "3d" ? "2d" : "3d"))
+              }
+              aria-label="Toggle 3D or 2D visuals"
+            >
+              {renderMode === "3d" ? (
+                <Box size={16} strokeWidth={2.2} aria-hidden />
+              ) : (
+                <Shapes size={16} strokeWidth={2.2} aria-hidden />
+              )}
+              <span className="bks-header-label">
+                {renderMode === "3d" ? "3D" : "2D"}
+              </span>
+            </Chip>
+          ) : (
+            <span
+              className="bks-header-pill"
+              title={`2D zoom mode active (${deviceCap.reason})`}
+              aria-label="2D zoom mode active"
+            >
+              <Shapes size={16} strokeWidth={2.2} aria-hidden />
+              <span className="bks-header-label">2D</span>
+            </span>
+          )}
 
           <Chip
             className="bks-header-pill"
@@ -330,6 +390,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
           </Chip>
 
           <span
+            role="status"
             className={`bks-header-pill ${
               aiActive ? "bks-header-pill--ai" : "bks-header-pill--offline"
             }`}
@@ -363,65 +424,53 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
       {/* Full-Screen Responsive 2-Column Workspace */}
       <div className="bks-workspace">
         {/* Left / Top: Visual Stage */}
-        <section className="bks-stage-pane">
-          {/* Top-left lesson title & progress */}
-          {ctx.lesson && (
-            <div
-              style={{
-                position: "absolute",
-                top: "0.75rem",
-                left: "1rem",
-                right: "1rem",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                zIndex: 5,
-                pointerEvents: "none",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: "0.82rem",
-                  fontWeight: 700,
-                  color: "var(--ink)",
-                  background: "var(--paper)",
-                  padding: "4px 12px",
-                  borderRadius: "var(--radius-pill)",
-                  border: "var(--border-ink)",
-                  maxWidth: "58%",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
+        <section
+          className={`bks-stage-pane ${isSpaceStage ? "" : "bks-stage-pane--light"}`.trim()}
+        >
+          {/* Top-right step progress (title removed from render window) */}
+          {ctx.lesson && showStepProgress && (
+            <div className="bks-stage-topbar bks-stage-topbar--end">
+              <div
+                className="bks-step-progress"
+                aria-label={`Step ${ctx.stepIndex + 1} of ${totalSteps}`}
               >
-                {showLine(ctx.lesson.title, lang)}
-              </span>
-
-              {showStepProgress && (
-                <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                <div className="bks-step-dots" aria-hidden>
                   {Array.from({ length: totalSteps }, (_, idx) => (
                     <span
                       key={idx}
-                      style={{
-                        width: idx === ctx.stepIndex ? "20px" : "8px",
-                        height: "8px",
-                        borderRadius: "var(--radius-pill)",
-                        background:
-                          idx <= ctx.stepIndex ? "var(--sun)" : "var(--ink-soft)",
-                      }}
+                      className={`bks-step-dot ${
+                        idx === ctx.stepIndex
+                          ? "bks-step-dot--active"
+                          : idx < ctx.stepIndex
+                          ? "bks-step-dot--done"
+                          : ""
+                      }`.trim()}
                     />
                   ))}
                 </div>
-              )}
+                <span className="bks-step-count">
+                  {ctx.stepIndex + 1}/{totalSteps}
+                </span>
+              </div>
             </div>
           )}
 
           {phase === "TOPIC_GRID" ? (
-            <TopicGrid
-              lang={lang}
-              showAiNote={ctx.showAiKeyNote}
-              onSelectTopic={(topicId) => dispatch({ type: "SELECT_TOPIC", topicId })}
-            />
+            <div className="bks-idle-stack">
+              {ctx.conceptFallback && (
+                <div className="bks-stage-card" role="status">
+                  <h2 className="bks-stage-card-title">{ui.no3dModelTitle}</h2>
+                  <p className="bks-stage-card-body">
+                    {fmt(ui.no3dModelBody, { topic: ctx.conceptFallback.topicLabel })}
+                  </p>
+                </div>
+              )}
+              <TopicGrid
+                lang={lang}
+                showAiNote={ctx.showAiKeyNote}
+                onSelectTopic={(topicId) => dispatch({ type: "SELECT_TOPIC", topicId })}
+              />
+            </div>
           ) : phase === "NO_MIC_HELP" ? (
             <PermissionHelp
               lang={lang}
@@ -430,7 +479,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               onTextSubmit={(text) => dispatch({ type: "TEXT_SUBMIT", text })}
             />
           ) : phase === "ERROR_RECOVERABLE" ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", width: "100%", maxWidth: "380px" }}>
+            <div className="bks-error-stack">
               <ChoiceButtons
                 options={[
                   {
@@ -450,60 +499,42 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               />
             </div>
           ) : phase === "UNSUPPORTED" ? (
-            <div style={{ width: "100%", maxWidth: "380px", display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <div style={{ textAlign: "center", fontSize: "3rem" }} aria-hidden>
-                🌐
-              </div>
+            <div className="bks-error-stack">
               <TextFallback
                 lang={lang}
                 onSubmit={(text) => dispatch({ type: "TEXT_SUBMIT", text })}
               />
             </div>
           ) : phase === "BUILD" ? (
-            <div
-              style={{
-                width: "100%",
-                maxWidth: "460px",
-                padding: "24px",
-                borderRadius: "var(--radius-card)",
-                background: "var(--paper)",
-                color: "var(--ink)",
-                border: "var(--border-ink)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "12px",
-                textAlign: "center",
-              }}
-            >
-              <div style={{ fontSize: "2.4rem" }} className="bks-lit-pulse" aria-hidden>
-                🧠
-              </div>
-              <div style={{ fontFamily: "var(--font-display)", fontSize: "1.1rem", fontWeight: 800, color: "var(--ink)" }}>
+            <div className="bks-stage-card">
+              <h2 className="bks-stage-card-title">
                 {ctx.candidateTopic?.label ?? "..."}
-              </div>
-              <div style={{ fontSize: "0.92rem", color: "var(--ink-soft)", minHeight: "1.4em" }}>
-                {ui.buildStages[buildStageIdx]}
-              </div>
-              <div style={{ display: "flex", gap: "8px", width: "100%", maxWidth: "260px" }}>
+              </h2>
+              <p className="bks-stage-card-body">{ui.buildStages[buildStageIdx]}</p>
+              <div className="bks-build-track" aria-hidden>
                 {[0, 1, 2, 3].map((idx) => (
                   <span
                     key={idx}
-                    style={{
-                      flex: 1,
-                      height: "6px",
-                      borderRadius: "var(--radius-pill)",
-                      background: idx <= buildStageIdx ? "var(--vermillion)" : "var(--sage)",
-                      transition: "background 0.3s ease",
-                    }}
+                    className={`bks-build-seg ${
+                      idx <= buildStageIdx ? "bks-build-seg--active" : ""
+                    }`.trim()}
                   />
                 ))}
               </div>
+              <Button
+                variant="link"
+                onClick={() => dispatch({ type: "CANCEL_BUILD" })}
+              >
+                {ui.cancelBuild}
+              </Button>
             </div>
           ) : activeVisual ? (
-            <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", gap: "0.45rem", position: "relative" }}>
-              <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
-                {renderMode === "3d" ? (
+            <div
+              key={`${activeVisual.key}-${ctx.activeRequestId}-${renderMode}`}
+              className="bks-stage-body"
+            >
+              <div className="bks-stage-canvas-wrap">
+                {deviceCap.reason === "pending" ? null : renderMode === "3d" ? (
                   <>
                     <ThreeSceneLazy
                       spec={activeVisual.spec}
@@ -511,39 +542,10 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                       onSelectLabel={handleSelectVisualLabel}
                       highlightIds={ctx.highlightedIds}
                       visualPatch={activeVisual.patch}
-                      control={stepControl}
-                      controlValue={controlValue}
                     />
-                    <span
-                      style={{
-                        position: "absolute",
-                        bottom: "4px",
-                        right: "8px",
-                        fontSize: "0.75rem",
-                        color: "var(--cream)",
-                        pointerEvents: "none",
-                      }}
-                    >
-                      {ui.dragHint3d}
-                    </span>
+                    <span className="bks-drag-hint">{ui.dragHint3d}</span>
                     {activeVisual.patch?.badge && (
-                      <span
-                        style={{
-                          position: "absolute",
-                          bottom: "4px",
-                          left: "8px",
-                          fontSize: "0.76rem",
-                          fontWeight: 700,
-                          color: "var(--ink)",
-                          background: "var(--sun)",
-                          border: "var(--border-ink)",
-                          borderRadius: "var(--radius-pill)",
-                          padding: "4px 12px",
-                          pointerEvents: "none",
-                        }}
-                      >
-                        {activeVisual.patch.badge}
-                      </span>
+                      <span className="bks-stage-badge">{activeVisual.patch.badge}</span>
                     )}
                   </>
                 ) : (
@@ -555,47 +557,6 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                   )
                 )}
               </div>
-
-              {/* Interactive Micro-Simulation Control (Slider or Toggle) */}
-              {stepControl && (
-                <div className="bks-sim-bar bks-control-pulse">
-                  <span className="bks-sim-label">
-                    <SlidersHorizontal size={15} strokeWidth={2.2} aria-hidden />
-                    <span>{showLine(stepControl.label, lang)}</span>
-                  </span>
-                  {stepControl.kind === "slider" ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, maxWidth: "280px" }}>
-                      <input
-                        type="range"
-                        aria-label={showLine(stepControl.label, lang)}
-                        min={stepControl.min ?? 0}
-                        max={stepControl.max ?? 100}
-                        step={((stepControl.max ?? 100) - (stepControl.min ?? 0)) <= 10 ? 0.5 : 1}
-                        value={controlValue}
-                        onChange={(e) => setControlValue(Number(e.target.value))}
-                        style={{ flex: 1, accentColor: "var(--vermillion)", cursor: "pointer" }}
-                      />
-                      <span style={{ fontSize: "0.85rem", fontWeight: 800, color: "var(--vermillion-deep)", minWidth: "3.4rem", textAlign: "right" }}>
-                        {controlValue}
-                        {stepControl.unit ? ` ${stepControl.unit}` : ""}
-                      </span>
-                    </div>
-                  ) : (
-                    <Chip
-                      tone={controlValue > 0.5 ? "leaf" : "default"}
-                      onClick={() => setControlValue(controlValue > 0.5 ? 0 : 1)}
-                    >
-                      {controlValue > 0.5
-                        ? stepControl.onLabel
-                          ? showLine(stepControl.onLabel, lang)
-                          : "ON"
-                        : stepControl.offLabel
-                          ? showLine(stepControl.offLabel, lang)
-                          : "OFF"}
-                    </Chip>
-                  )}
-                </div>
-              )}
 
               {/* QuickCheck 3-Choice Per-Step Recall */}
               {showQuickCheck && activeStep?.quickCheck && (
@@ -631,24 +592,21 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 </div>
               )}
             </div>
+          ) : ctx.lesson ? (
+            <div className="bks-stage-card" role="status">
+              <h2 className="bks-stage-card-title">{ui.no3dModelTitle}</h2>
+              <p className="bks-stage-card-body">
+                {activeStep ? showLine(activeStep.say, lang) : showLine(ctx.lesson.title, lang)}
+              </p>
+            </div>
           ) : (
-            <div
-              style={{
-                width: "100%",
-                height: "100%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "0.75rem",
-              }}
-            >
+            <div className="bks-idle-stack">
               {renderMode === "3d" ? (
-                <div style={{ width: "100%", flex: 1, minHeight: "150px", position: "relative" }}>
+                <div className="bks-stage-canvas-wrap" style={{ width: "100%" }}>
                   <ThreeSceneLazy spec={null} onFallback={handleWebglFallback} />
                 </div>
               ) : (
-                <div style={{ fontSize: "3.5rem" }} aria-hidden>
+                <div aria-hidden style={{ fontSize: "3rem" }}>
                   {phase === "FEEDBACK_CORRECT" ? "🎉" : "🎙️"}
                 </div>
               )}
@@ -678,7 +636,7 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
         {/* Right / Bottom: Conversation, Cross-Questions, Controls & Mic */}
         <aside className="bks-control-pane">
           {/* Conversation & Caption Block */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div className="bks-convo-block">
             <LiveTranscript
               interim={ctx.interimTranscript}
               last={ctx.lastTranscript}
@@ -692,48 +650,58 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
               !isAskingPhase && (
                 <div className="bks-facts-box">
                   <div className="bks-facts-title">{ui.keyFactsTitle}</div>
-                  <div className="bks-facts-list">
-                    {activeStep.facts.slice(0, 5).map((fact, idx) => {
-                      const fText = showLine(fact, lang);
-                      return (
-                        <Button
-                          key={idx}
-                          variant="secondary"
-                          className="bks-fact-btn"
-                          onClick={() =>
-                            dispatch({
-                              type: "ASK_SUBMIT",
-                              question:
-                                lang === "en"
-                                  ? `Explain in detail: ${fText}`
-                                  : `Iske baare mein detail mein batao: ${fText}`,
-                            })
-                          }
-                        >
-                          <span className="bks-fact-num">{idx + 1}.</span>
-                          <span>{fText}</span>
-                        </Button>
-                      );
-                    })}
-                  </div>
-
-                  {activeStep.suggestedQuestions && activeStep.suggestedQuestions.length > 0 && (
-                    <div className="bks-sq-list">
-                      {activeStep.suggestedQuestions.slice(0, 3).map((sq, i) => {
-                        const qText = showLine(sq, lang);
+                  <div className="bks-facts-scroll">
+                    <div className="bks-facts-list">
+                      {activeStep.facts.slice(0, 5).map((fact, idx) => {
+                        const fText = showLine(fact, lang);
                         return (
-                          <Chip
-                            key={i}
-                            tone="sage"
-                            onClick={() => dispatch({ type: "ASK_SUBMIT", question: qText })}
+                          <Button
+                            key={idx}
+                            variant="secondary"
+                            className="bks-fact-btn"
+                            onClick={() =>
+                              dispatch({
+                                type: "ASK_SUBMIT",
+                                question:
+                                  lang === "en"
+                                    ? `Explain in detail: ${fText}`
+                                    : `Iske baare mein detail mein batao: ${fText}`,
+                              })
+                            }
                           >
-                            <MessageCircle size={13} strokeWidth={2.2} aria-hidden />
-                            <span>{qText}</span>
-                          </Chip>
+                            <span className="bks-fact-main">
+                              <span className="bks-fact-num">{idx + 1}.</span>
+                              <span>{fText}</span>
+                            </span>
+                            <ChevronRight
+                              size={16}
+                              strokeWidth={2.2}
+                              className="bks-fact-chevron"
+                              aria-hidden
+                            />
+                          </Button>
                         );
                       })}
                     </div>
-                  )}
+
+                    {activeStep.suggestedQuestions && activeStep.suggestedQuestions.length > 0 && (
+                      <div className="bks-sq-list">
+                        {activeStep.suggestedQuestions.slice(0, 3).map((sq, i) => {
+                          const qText = showLine(sq, lang);
+                          return (
+                            <Chip
+                              key={i}
+                              tone="sage"
+                              onClick={() => dispatch({ type: "ASK_SUBMIT", question: qText })}
+                            >
+                              <MessageCircle size={13} strokeWidth={2.2} aria-hidden />
+                              <span>{qText}</span>
+                            </Chip>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -772,22 +740,16 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 type="submit"
                 variant="primary"
                 disabled={!askInput.trim() || phase === "ASK_FETCHING"}
-                aria-label={ui.askDoubt}
+                aria-label={ui.send}
+                title={ui.send}
               >
-                <MessageCircle size={18} strokeWidth={2.2} aria-hidden />
+                <Send size={18} strokeWidth={2.2} aria-hidden />
               </Button>
             </form>
           )}
 
           {/* Contextual Controls + Giant Mic */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
+          <div className="bks-controls-stack">
             {isAskingPhase && (
               <Button
                 variant="primary"
@@ -806,7 +768,6 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                 paused={phase === "PAUSED"}
                 onCommand={(command) => dispatch({ type: "COMMAND", command })}
                 onResume={() => dispatch({ type: "RESUME" })}
-                onAskDoubt={() => dispatch({ type: "START_ASK" })}
               />
             )}
 
@@ -878,7 +839,9 @@ export function VoiceStage({ state, dispatch }: VoiceStageProps) {
                     showKeyboard ? "bks-keyboard-btn--active" : ""
                   }`.trim()}
                   onClick={() => setShowKeyboard((k) => !k)}
-                  aria-label="Toggle keyboard input"
+                  aria-label={ui.typeFieldLabel}
+                  aria-pressed={showKeyboard}
+                  title={ui.typeFieldLabel}
                 >
                   <Keyboard size={20} strokeWidth={2.2} aria-hidden />
                 </Button>

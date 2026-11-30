@@ -8,6 +8,11 @@ import {
 import { generateJson, isAiConfigured, LlmError } from "@/lib/llm/adapter";
 import { lessonCache } from "@/lib/llm/cache";
 import { buildLessonPrompt } from "@/lib/llm/prompts";
+import {
+  attachExternalScene3dToLesson,
+  resolveExternalModelForInputs,
+  toExternalModelPromptInfo,
+} from "@/lib/assets/attachExternalScene3d";
 import { getClientIp, rateLimiter } from "@/lib/llm/rateLimit";
 import type { Lesson } from "@/lib/types";
 
@@ -20,261 +25,184 @@ const RequestSchema = z.object({
   avoid: z.array(z.string()).optional(),
 });
 
-const LINE_RESPONSE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    hi: { type: "STRING" },
-    roman: { type: "STRING" },
-    en: { type: "STRING" },
-  },
-};
+function normalizeLineValue(
+  raw: unknown,
+  fallbackLang: "hi" | "hinglish" | "en" = "en"
+): Record<string, string> | undefined {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (fallbackLang === "en") return { en: trimmed };
+    if (fallbackLang === "hi") return { hi: trimmed };
+    return { roman: trimmed };
+  }
+  if (!raw || typeof raw !== "object") return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const key of ["hi", "roman", "en"] as const) {
+    const val = src[key];
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed.length > 0) out[key] = trimmed;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
-const SCENE3D_OBJECT_RESPONSE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    id: { type: "STRING" },
-    shape: {
-      type: "STRING",
-      enum: [
-        "sphere",
-        "box",
-        "cylinder",
-        "cone",
-        "torus",
-        "plane",
-        "wedge",
-        "tube",
-        "wave",
-        "helix",
-        "grid",
-      ],
-    },
-    position: { type: "ARRAY", items: { type: "NUMBER" } },
-    rotation: { type: "ARRAY", items: { type: "NUMBER" } },
-    radius: { type: "NUMBER" },
-    scale: { type: "ARRAY", items: { type: "NUMBER" } },
-    points: { type: "ARRAY", items: { type: "ARRAY", items: { type: "NUMBER" } } },
-    amplitude: { type: "NUMBER" },
-    frequency: { type: "NUMBER" },
-    turns: { type: "NUMBER" },
-    gridW: { type: "NUMBER" },
-    gridH: { type: "NUMBER" },
-    color: { type: "STRING" },
-    texture: {
-      type: "STRING",
-      enum: ["solid", "earth", "sun", "banded", "metallic", "glass", "glow", "striped"],
-    },
-    ringColor: { type: "STRING" },
-    label: { type: "STRING" },
-    spin: { type: "NUMBER" },
-    bob: { type: "BOOLEAN" },
-    orbitRadius: { type: "NUMBER" },
-    orbitSpeed: { type: "NUMBER" },
-  },
-  required: ["id", "shape", "position", "color"],
-};
+function clampLayoutObject(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return undefined;
+  const l = { ...(raw as Record<string, unknown>) };
+  if (l.kind === "cycle" || l.kind === "flow") {
+    if (!Array.isArray(l.nodes) || l.nodes.length < 2) return undefined;
+    const maxNodes = l.kind === "cycle" ? 8 : 7;
+    l.nodes = l.nodes
+      .filter((n) => n && typeof n === "object")
+      .slice(0, maxNodes)
+      .map((n, idx) => {
+        const node = n as Record<string, unknown>;
+        return {
+          ...node,
+          id: typeof node.id === "string" && node.id.trim() ? node.id.trim() : `n-${idx + 1}`,
+          label:
+            typeof node.label === "string" && node.label.trim()
+              ? node.label.trim().slice(0, 48)
+              : `Step ${idx + 1}`,
+          color: typeof node.color === "string" && node.color.trim() ? node.color.trim().slice(0, 32) : undefined,
+          icon: typeof node.icon === "string" ? node.icon.slice(0, 8) : undefined,
+        };
+      });
+    if ((l.nodes as unknown[]).length < 2) return undefined;
+    if (Array.isArray(l.edges)) {
+      l.edges = l.edges
+        .filter((e) => e && typeof e === "object" && typeof (e as Record<string, unknown>).from === "string" && typeof (e as Record<string, unknown>).to === "string")
+        .slice(0, 12)
+        .map((e) => {
+          const edge = e as Record<string, unknown>;
+          return {
+            ...edge,
+            label: typeof edge.label === "string" ? edge.label.slice(0, 32) : undefined,
+          };
+        });
+    }
+    return l;
+  }
+  if (l.kind === "layers") {
+    if (!Array.isArray(l.layers) || l.layers.length < 2) return undefined;
+    l.layers = l.layers
+      .filter((x) => x && typeof x === "object")
+      .slice(0, 7)
+      .map((x, idx) => {
+        const layer = x as Record<string, unknown>;
+        return {
+          ...layer,
+          id: typeof layer.id === "string" && layer.id.trim() ? layer.id.trim() : `l-${idx + 1}`,
+          label:
+            typeof layer.label === "string" && layer.label.trim()
+              ? layer.label.trim().slice(0, 48)
+              : `Layer ${idx + 1}`,
+          value: typeof layer.value === "string" ? layer.value.slice(0, 24) : undefined,
+          color:
+            typeof layer.color === "string" && layer.color.trim()
+              ? layer.color.trim().slice(0, 32)
+              : "#38bdf8",
+        };
+      });
+    return (l.layers as unknown[]).length >= 2 ? l : undefined;
+  }
+  if (l.kind === "compare") {
+    const cleanSide = (s: unknown, fallback: string) => {
+      if (!s || typeof s !== "object") return undefined;
+      const side = s as Record<string, unknown>;
+      const pts = Array.isArray(side.points)
+        ? side.points
+            .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+            .slice(0, 6)
+            .map((p) => p.trim().slice(0, 80))
+        : [];
+      if (pts.length === 0) return undefined;
+      return {
+        title:
+          typeof side.title === "string" && side.title.trim()
+            ? side.title.trim().slice(0, 48)
+            : fallback,
+        color:
+          typeof side.color === "string" && side.color.trim()
+            ? side.color.trim().slice(0, 32)
+            : "#38bdf8",
+        points: pts,
+      };
+    };
+    const left = cleanSide(l.left, "A");
+    const right = cleanSide(l.right, "B");
+    if (!left || !right) return undefined;
+    l.left = left;
+    l.right = right;
+    if (Array.isArray(l.shared)) {
+      l.shared = l.shared
+        .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+        .slice(0, 5)
+        .map((p) => p.trim().slice(0, 60));
+    }
+    return l;
+  }
+  return undefined;
+}
 
-const VISUAL_BUNDLE_RESPONSE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    type: { type: "STRING", enum: ["bundle", "diagram2d", "scene3d"] },
-    diagram2d: {
-      type: "OBJECT",
-      properties: {
-        type: { type: "STRING", enum: ["diagram2d"] },
-        theme: { type: "STRING", enum: ["space", "sky", "lab", "blueprint", "warm"] },
-        title: { type: "STRING" },
-        subtitle: { type: "STRING" },
-        svg: { type: "STRING" },
-        layout: {
-          type: "OBJECT",
-          properties: {
-            kind: { type: "STRING", enum: ["cycle", "layers", "flow", "compare"] },
-            variant: { type: "STRING", enum: ["concentric", "stacked"] },
-            direction: { type: "STRING", enum: ["lr", "tb"] },
-            activeId: { type: "STRING" },
-            nodes: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  id: { type: "STRING" },
-                  label: { type: "STRING" },
-                  color: { type: "STRING" },
-                  icon: { type: "STRING" },
-                },
-                required: ["id", "label"],
-              },
-            },
-            edges: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  from: { type: "STRING" },
-                  to: { type: "STRING" },
-                  label: { type: "STRING" },
-                  dashed: { type: "BOOLEAN" },
-                },
-                required: ["from", "to"],
-              },
-            },
-            layers: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  id: { type: "STRING" },
-                  label: { type: "STRING" },
-                  value: { type: "STRING" },
-                  color: { type: "STRING" },
-                },
-                required: ["id", "label", "color"],
-              },
-            },
-            left: {
-              type: "OBJECT",
-              properties: {
-                title: { type: "STRING" },
-                color: { type: "STRING" },
-                points: { type: "ARRAY", items: { type: "STRING" } },
-              },
-              required: ["title", "color", "points"],
-            },
-            right: {
-              type: "OBJECT",
-              properties: {
-                title: { type: "STRING" },
-                color: { type: "STRING" },
-                points: { type: "ARRAY", items: { type: "STRING" } },
-              },
-              required: ["title", "color", "points"],
-            },
-            shared: { type: "ARRAY", items: { type: "STRING" } },
-          },
-          required: ["kind"],
-        },
-      },
-      required: ["type"],
-    },
-    scene3d: {
-      type: "OBJECT",
-      properties: {
-        type: { type: "STRING", enum: ["scene3d"] },
-        theme: { type: "STRING", enum: ["space", "sky", "lab", "studio"] },
-        title: { type: "STRING" },
-        objects: { type: "ARRAY", items: SCENE3D_OBJECT_RESPONSE_SCHEMA },
-        arrows: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              from: { type: "ARRAY", items: { type: "NUMBER" } },
-              to: { type: "ARRAY", items: { type: "NUMBER" } },
-              color: { type: "STRING" },
-              label: { type: "STRING" },
-            },
-            required: ["from", "to"],
-          },
-        },
-        particles: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              kind: { type: "STRING", enum: ["rising", "falling", "orbit", "spark"] },
-              origin: { type: "ARRAY", items: { type: "NUMBER" } },
-              spread: { type: "NUMBER" },
-              color: { type: "STRING" },
-              count: { type: "INTEGER" },
-            },
-            required: ["kind", "origin", "color"],
-          },
-        },
-      },
-      required: ["type", "objects"],
-    },
-  },
-  required: ["type"],
-};
+function hasDiagramContent(d: Record<string, unknown>): boolean {
+  const hasSvg = typeof d.svg === "string" && d.svg.trim().length > 0;
+  const hasElements = Array.isArray(d.elements) && d.elements.length > 0;
+  const hasLayout = Boolean(d.layout && typeof d.layout === "object" && "kind" in d.layout);
+  return hasSvg || hasElements || hasLayout;
+}
 
-const LESSON_RESPONSE_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    id: { type: "STRING" },
-    topicId: { type: "STRING" },
-    source: { type: "STRING" },
-    title: LINE_RESPONSE_SCHEMA,
-    baseVisual: VISUAL_BUNDLE_RESPONSE_SCHEMA,
-    steps: {
-      type: "ARRAY",
-      items: {
-        type: "OBJECT",
-        properties: {
-          id: { type: "STRING" },
-          visual: VISUAL_BUNDLE_RESPONSE_SCHEMA,
-          visualPatch: {
-            type: "OBJECT",
-            properties: {
-              focusIds: { type: "ARRAY", items: { type: "STRING" } },
-              dimOthers: { type: "BOOLEAN" },
-              badge: { type: "STRING" },
-              layoutActiveId: { type: "STRING" },
-            },
-          },
-          say: LINE_RESPONSE_SCHEMA,
-          facts: { type: "ARRAY", items: LINE_RESPONSE_SCHEMA },
-          suggestedQuestions: { type: "ARRAY", items: LINE_RESPONSE_SCHEMA },
-          quickCheck: {
-            type: "OBJECT",
-            properties: {
-              prompt: LINE_RESPONSE_SCHEMA,
-              choices: { type: "ARRAY", items: LINE_RESPONSE_SCHEMA },
-              correctIndex: { type: "INTEGER" },
-              feedback: LINE_RESPONSE_SCHEMA,
-            },
-            required: ["prompt", "choices", "correctIndex", "feedback"],
-          },
-          focusPerSentence: {
-            type: "ARRAY",
-            items: { type: "ARRAY", items: { type: "STRING" } },
-          },
-          control: {
-            type: "OBJECT",
-            properties: {
-              kind: { type: "STRING", enum: ["slider", "toggle"] },
-              label: LINE_RESPONSE_SCHEMA,
-              min: { type: "NUMBER" },
-              max: { type: "NUMBER" },
-              default: { type: "NUMBER" },
-              unit: { type: "STRING" },
-              onLabel: LINE_RESPONSE_SCHEMA,
-              offLabel: LINE_RESPONSE_SCHEMA,
-              defaultOn: { type: "BOOLEAN" },
-              bind: {
-                type: "OBJECT",
-                properties: {
-                  targetId: { type: "STRING" },
-                  property: {
-                    type: "STRING",
-                    enum: ["rate", "opacity", "spin", "size", "active"],
-                  },
-                },
-                required: ["targetId", "property"],
-              },
-            },
-            required: ["kind", "label", "bind"],
-          },
-        },
-        required: ["id", "say", "facts", "suggestedQuestions"],
-      },
-    },
-  },
-  required: ["id", "topicId", "source", "title", "steps"],
-};
+function fallbackDiagramFromScene3d(
+  d2: Record<string, unknown>,
+  s3d: Record<string, unknown> | null
+): Record<string, unknown> {
+  const elements: Array<Record<string, unknown>> = [];
+  if (s3d && Array.isArray(s3d.objects)) {
+    const objs = s3d.objects.slice(0, 12);
+    for (const o of objs) {
+      if (!o || typeof o !== "object") continue;
+      const obj = o as Record<string, unknown>;
+      const pos = Array.isArray(obj.position) ? obj.position : [0, 0, 0];
+      const px = Math.max(80, Math.min(880, 480 + Number(pos[0] ?? 0) * 105));
+      const py = Math.max(95, Math.min(460, 280 - Number(pos[1] ?? 0) * 90));
+      const color = typeof obj.color === "string" && obj.color ? obj.color : "#38bdf8";
+      const label = typeof obj.label === "string" && obj.label ? obj.label : undefined;
+      if (obj.shape === "box" || obj.shape === "plane" || obj.shape === "wedge") {
+        elements.push({ kind: "rect", x: px - 55, y: py - 32, w: 110, h: 64, rx: 12, fill: color, label });
+      } else {
+        elements.push({ kind: "circle", cx: px, cy: py, r: 34, fill: color, label });
+      }
+    }
+  }
+  if (elements.length === 0) {
+    elements.push({
+      kind: "callout",
+      x: 480,
+      y: 270,
+      text: typeof d2.title === "string" && d2.title ? d2.title : "Concept Diagram",
+      color: "#fef3c7",
+    });
+  }
+  return {
+    type: "diagram2d",
+    theme: d2.theme,
+    title: d2.title,
+    subtitle: d2.subtitle,
+    elements,
+  };
+}
 
-function coerceVisual(raw: unknown): unknown {
+function coerceVisual(
+  raw: unknown,
+  expectedType?: "diagram2d" | "scene3d"
+): unknown {
   if (!raw || typeof raw !== "object") {
+    if (expectedType === "diagram2d") {
+      return fallbackDiagramFromScene3d({}, null);
+    }
     return {
       type: "scene3d",
       title: "Concept Model",
@@ -291,41 +219,103 @@ function coerceVisual(raw: unknown): unknown {
     };
   }
   const v = { ...(raw as Record<string, unknown>) };
+  if (expectedType === "diagram2d") {
+    v.type = "diagram2d";
+  } else if (expectedType === "scene3d") {
+    v.type = "scene3d";
+  } else if (typeof v.type !== "string" || !v.type) {
+    if ("diagram2d" in v || "scene3d" in v) v.type = "bundle";
+    else if ("objects" in v) v.type = "scene3d";
+    else if ("svg" in v || "elements" in v || "layout" in v) v.type = "diagram2d";
+  }
+
   if (v.type === "bundle") {
-    if (v.diagram2d && !v.scene3d) return coerceVisual(v.diagram2d);
-    if (v.scene3d && !v.diagram2d) return coerceVisual(v.scene3d);
+    if (v.diagram2d && !v.scene3d) return coerceVisual(v.diagram2d, "diagram2d");
+    if (v.scene3d && !v.diagram2d) return coerceVisual(v.scene3d, "scene3d");
+    const coercedScene = coerceVisual(v.scene3d, "scene3d") as Record<string, unknown>;
+    let coercedDiagram = coerceVisual(v.diagram2d, "diagram2d") as Record<string, unknown>;
+    if (!hasDiagramContent(coercedDiagram)) {
+      coercedDiagram = fallbackDiagramFromScene3d(coercedDiagram, coercedScene);
+    }
     return {
       type: "bundle",
-      diagram2d: coerceVisual(v.diagram2d),
-      scene3d: coerceVisual(v.scene3d),
+      diagram2d: coercedDiagram,
+      scene3d: coercedScene,
     };
   }
-  if (v.type === "scene3d" && Array.isArray(v.objects)) {
-    v.objects = v.objects.map((o: unknown, idx: number) => {
-      const obj = (o && typeof o === "object" ? { ...(o as Record<string, unknown>) } : {}) as Record<
-        string,
-        unknown
-      >;
-      if (!obj.id) obj.id = `obj-${idx}`;
-      if (!obj.color) obj.color = "#38bdf8";
-      if (!Array.isArray(obj.position) || obj.position.length !== 3) {
-        obj.position = [(idx - 1) * 1.5, 0, 0];
-      }
-      return obj;
-    });
+  if (v.type === "scene3d") {
+    const rawObjs = Array.isArray(v.objects) ? v.objects : [];
+    const mapped = rawObjs
+      .filter((o) => o && typeof o === "object")
+      .slice(0, 30)
+      .map((o: unknown, idx: number) => {
+        const obj = { ...(o as Record<string, unknown>) };
+        if (!obj.id || typeof obj.id !== "string") obj.id = `obj-${idx}`;
+        if (!obj.color || typeof obj.color !== "string") obj.color = "#38bdf8";
+        if (!Array.isArray(obj.position) || obj.position.length !== 3) {
+          obj.position = [(idx - 1) * 1.5, 0, 0];
+        }
+        if (typeof obj.assetQuery === "string") {
+          const cleaned = obj.assetQuery
+            .replace(/[^a-zA-Z0-9\s-]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 60);
+          if (!cleaned || /https?|www\.|sketchfab|si\.edu/i.test(obj.assetQuery)) {
+            delete obj.assetQuery;
+          } else {
+            obj.assetQuery = cleaned;
+          }
+        } else {
+          delete obj.assetQuery;
+        }
+        // Never accept arbitrary runtime assetUrl or attribution from LLM output
+        delete obj.assetUrl;
+        delete obj.assetMeta;
+        return obj;
+      });
+    v.objects =
+      mapped.length > 0
+        ? mapped
+        : [
+            {
+              id: "core",
+              shape: "sphere",
+              position: [0, 0, 0],
+              radius: 0.9,
+              color: "#6366f1",
+              label: typeof v.title === "string" ? v.title.slice(0, 40) : "Concept",
+            },
+          ];
   }
-  if (v.type === "diagram2d" && Array.isArray(v.elements)) {
-    v.elements = v.elements.filter((el) => el && typeof el === "object" && "kind" in el);
+  if (v.type === "diagram2d") {
+    if (Array.isArray(v.elements)) {
+      v.elements = v.elements.filter((el) => el && typeof el === "object" && "kind" in el);
+    }
+    if (v.layout !== undefined) {
+      const clampedLayout = clampLayoutObject(v.layout);
+      if (clampedLayout) v.layout = clampedLayout;
+      else delete v.layout;
+    }
+    if (!hasDiagramContent(v)) {
+      return fallbackDiagramFromScene3d(v, null);
+    }
   }
   return v;
 }
 
-function normalizeRawLesson(raw: unknown): unknown {
+function normalizeRawLesson(
+  raw: unknown,
+  targetLang: "hi" | "hinglish" | "en" = "en"
+): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const obj = { ...(raw as Record<string, unknown>) };
   obj.source = "ai";
-  if (!obj.id) obj.id = `ai-${Date.now()}`;
-  if (!obj.topicId) obj.topicId = "ai-topic";
+  if (!obj.id || typeof obj.id !== "string") obj.id = `ai-${Date.now()}`;
+  if (!obj.topicId || typeof obj.topicId !== "string") obj.topicId = "ai-topic";
+
+  const cleanTitle = normalizeLineValue(obj.title, targetLang);
+  if (cleanTitle) obj.title = cleanTitle;
 
   if (obj.baseVisual && typeof obj.baseVisual === "object") {
     obj.baseVisual = coerceVisual(obj.baseVisual);
@@ -335,21 +325,68 @@ function normalizeRawLesson(raw: unknown): unknown {
 
   const hasBaseVisual = Boolean(obj.baseVisual);
 
-  // Keep 3 to 5 steps (no fake step-3 duplication!)
+  // Keep 3 to 8 steps (no fake step-3 duplication!)
   if (Array.isArray(obj.steps)) {
     let steps = obj.steps as Array<Record<string, unknown>>;
-    if (steps.length > 5) steps = steps.slice(0, 5);
+    if (steps.length > 8) steps = steps.slice(0, 8);
     steps = steps.map((s, idx) => {
+      const cleanSay = normalizeLineValue(s.say, targetLang) ?? s.say;
+      const cleanFacts = Array.isArray(s.facts)
+        ? s.facts
+            .map((f) => normalizeLineValue(f, targetLang))
+            .filter((f): f is Record<string, string> => Boolean(f))
+            .slice(0, 6)
+        : undefined;
+      const cleanSq = Array.isArray(s.suggestedQuestions)
+        ? s.suggestedQuestions
+            .map((q) => normalizeLineValue(q, targetLang))
+            .filter((q): q is Record<string, string> => Boolean(q))
+            .slice(0, 4)
+        : undefined;
+
       const step: Record<string, unknown> = {
         ...s,
         id: typeof s.id === "string" && s.id ? s.id : `step-${idx + 1}`,
-        facts: Array.isArray(s.facts)
-          ? s.facts.filter((f) => f && typeof f === "object").slice(0, 6)
-          : undefined,
-        suggestedQuestions: Array.isArray(s.suggestedQuestions)
-          ? s.suggestedQuestions.filter((q) => q && typeof q === "object").slice(0, 4)
-          : undefined,
+        say: cleanSay,
+        facts: cleanFacts,
+        suggestedQuestions: cleanSq,
       };
+
+      if (s.visualPatch && typeof s.visualPatch === "object") {
+        const vp = { ...(s.visualPatch as Record<string, unknown>) };
+        if (Array.isArray(vp.focusIds)) {
+          vp.focusIds = vp.focusIds
+            .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+            .slice(0, 12);
+        } else {
+          delete vp.focusIds;
+        }
+        if (Array.isArray(vp.hiddenIds)) {
+          vp.hiddenIds = vp.hiddenIds
+            .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+            .slice(0, 16);
+        } else {
+          delete vp.hiddenIds;
+        }
+        if (typeof vp.badge === "string") vp.badge = vp.badge.slice(0, 48);
+        else delete vp.badge;
+        if (typeof vp.layoutActiveId === "string") vp.layoutActiveId = vp.layoutActiveId.slice(0, 48);
+        else delete vp.layoutActiveId;
+        step.visualPatch = vp;
+      } else {
+        delete step.visualPatch;
+      }
+
+      if (Array.isArray(s.focusPerSentence)) {
+        step.focusPerSentence = s.focusPerSentence
+          .filter((arr): arr is unknown[] => Array.isArray(arr))
+          .slice(0, 6)
+          .map((arr) =>
+            arr.filter((id): id is string => typeof id === "string" && id.trim().length > 0).slice(0, 8)
+          );
+      } else {
+        delete step.focusPerSentence;
+      }
 
       if (s.visual && typeof s.visual === "object") {
         step.visual = coerceVisual(s.visual);
@@ -362,15 +399,18 @@ function normalizeRawLesson(raw: unknown): unknown {
       // Normalize optional quickCheck cleanly so minor glitches don't fail the whole lesson
       if (s.quickCheck && typeof s.quickCheck === "object") {
         const qc = { ...(s.quickCheck as Record<string, unknown>) };
-        const choices = Array.isArray(qc.choices) ? qc.choices.slice(0, 3) : [];
+        const prompt = normalizeLineValue(qc.prompt, targetLang);
+        const feedback = normalizeLineValue(qc.feedback, targetLang);
+        const choices = Array.isArray(qc.choices)
+          ? qc.choices
+              .map((c) => normalizeLineValue(c, targetLang))
+              .filter((c): c is Record<string, string> => Boolean(c))
+              .slice(0, 3)
+          : [];
         const rawIdx = Number(qc.correctIndex);
-        if (
-          qc.prompt &&
-          typeof qc.prompt === "object" &&
-          choices.length === 3 &&
-          qc.feedback &&
-          typeof qc.feedback === "object"
-        ) {
+        if (prompt && feedback && choices.length === 3) {
+          qc.prompt = prompt;
+          qc.feedback = feedback;
           qc.choices = choices;
           qc.correctIndex = rawIdx === 1 ? 1 : rawIdx === 2 ? 2 : 0;
           step.quickCheck = qc;
@@ -381,7 +421,43 @@ function normalizeRawLesson(raw: unknown): unknown {
         delete step.quickCheck;
       }
 
-      if (!s.control || typeof s.control !== "object") {
+      if (s.control && typeof s.control === "object") {
+        const ctrl = { ...(s.control as Record<string, unknown>) };
+        const label = normalizeLineValue(ctrl.label, targetLang);
+        const bind = ctrl.bind as Record<string, unknown> | undefined;
+        const prop = bind?.property;
+        const validProp =
+          prop === "rate" ||
+          prop === "opacity" ||
+          prop === "spin" ||
+          prop === "size" ||
+          prop === "active";
+        if (
+          (ctrl.kind === "slider" || ctrl.kind === "toggle") &&
+          label &&
+          bind &&
+          typeof bind.targetId === "string" &&
+          bind.targetId.trim().length > 0 &&
+          validProp
+        ) {
+          ctrl.label = label;
+          if (ctrl.onLabel) {
+            const onL = normalizeLineValue(ctrl.onLabel, targetLang);
+            if (onL) ctrl.onLabel = onL;
+            else delete ctrl.onLabel;
+          }
+          if (ctrl.offLabel) {
+            const offL = normalizeLineValue(ctrl.offLabel, targetLang);
+            if (offL) ctrl.offLabel = offL;
+            else delete ctrl.offLabel;
+          }
+          if (typeof ctrl.unit === "string") ctrl.unit = ctrl.unit.slice(0, 12);
+          else delete ctrl.unit;
+          step.control = ctrl;
+        } else {
+          delete step.control;
+        }
+      } else {
         delete step.control;
       }
 
@@ -432,7 +508,7 @@ function clampAndValidateLesson(
   lesson?: Lesson;
   error?: string;
 } {
-  const normalized = normalizeRawLesson(raw);
+  const normalized = normalizeRawLesson(raw, targetLang);
   const parsed = LessonSchema.safeParse(normalized);
   if (!parsed.success) {
     return {
@@ -499,21 +575,34 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
+    // Query external 3D repositories BEFORE invoking AI for 3D geometry.
+    const externalAsset = await resolveExternalModelForInputs(
+      body.topicLabel,
+      body.topicId?.replace(/[-_]+/g, " ")
+    );
+    const externalModelPrompt = toExternalModelPromptInfo(
+      externalAsset,
+      body.topicLabel
+    );
+
     const firstPrompt = buildLessonPrompt(
       body.topicLabel,
       body.lang,
       undefined,
-      body.avoid
+      body.avoid,
+      externalModelPrompt
     );
     const firstRaw = await generateJson({
       ...firstPrompt,
       timeoutMs: LESSON_TIMEOUT_MS,
-      responseSchema: LESSON_RESPONSE_SCHEMA,
     });
     const firstCheck = clampAndValidateLesson(firstRaw, body.lang);
     if (firstCheck.lesson) {
-      lessonCache.set(body.topicLabel, body.lang, firstCheck.lesson);
-      return Response.json({ lesson: firstCheck.lesson });
+      const finalLesson = externalModelPrompt
+        ? attachExternalScene3dToLesson(firstCheck.lesson, externalAsset)
+        : firstCheck.lesson;
+      lessonCache.set(body.topicLabel, body.lang, finalLesson);
+      return Response.json({ lesson: finalLesson });
     }
 
     // Retry once with validation error appended
@@ -522,22 +611,26 @@ export async function POST(req: Request): Promise<Response> {
       body.topicLabel,
       body.lang,
       firstCheck.error,
-      body.avoid
+      body.avoid,
+      externalModelPrompt
     );
     const retryRaw = await generateJson({
       ...retryPrompt,
       timeoutMs: LESSON_TIMEOUT_MS,
-      responseSchema: LESSON_RESPONSE_SCHEMA,
     });
     const retryCheck = clampAndValidateLesson(retryRaw, body.lang);
     if (retryCheck.lesson) {
-      lessonCache.set(body.topicLabel, body.lang, retryCheck.lesson);
-      return Response.json({ lesson: retryCheck.lesson });
+      const finalLesson = externalModelPrompt
+        ? attachExternalScene3dToLesson(retryCheck.lesson, externalAsset)
+        : retryCheck.lesson;
+      lessonCache.set(body.topicLabel, body.lang, finalLesson);
+      return Response.json({ lesson: finalLesson });
     }
 
     console.warn("[/api/lesson] attempt 2 failed validation:", retryCheck.error);
     return Response.json({ error: "invalid_output" }, { status: 422 });
   } catch (err) {
+    console.error("[/api/lesson] error:", err);
     if (err instanceof LlmError) {
       const status =
         err.code === "key_not_set"

@@ -165,6 +165,13 @@ export const hi: Strings = {
     typeFieldLabel: "टॉपिक लिखो",
     askFieldLabel: "सवाल लिखो",
     keyFactsTitle: "ज़्यादा जानें (किसी भी point पर दबाकर सवाल पूछो)",
+    tapToInterrupt: "बोल रहा हूँ — बोलने के लिए माइक दबाओ",
+    no3dModelTitle: "इसका 3D मॉडल अभी उपलब्ध नहीं है",
+    no3dModelBody:
+      'अभी "{topic}" के लिए इंटरैक्टिव 3D मॉडल नहीं बन पाया। माइक दबाकर दोबारा पूछो या नीचे से दूसरा विषय चुनो।',
+    cancelBuild: "रद्द करें",
+    topicsLearnedOne: "1 विषय सीखा",
+    topicsLearnedMany: "{n} विषय सीखे",
     micSteps: [
       "1. ऊपर address bar में ताले (🔒) या mic के निशान पर दबाओ",
       "2. Microphone को 'Allow' चुनो",

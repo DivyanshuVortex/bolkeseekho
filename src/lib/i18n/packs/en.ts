@@ -100,6 +100,13 @@ export const en: Strings = {
     typeFieldLabel: "Type topic",
     askFieldLabel: "Ask question",
     keyFactsTitle: "Key Facts (Tap any to ask deeper)",
+    tapToInterrupt: "Speaking — tap mic to ask",
+    no3dModelTitle: "No 3D model for this yet",
+    no3dModelBody:
+      'We could not generate an interactive 3D visual for "{topic}" right now. Try asking in your own words or pick another topic below.',
+    cancelBuild: "Cancel",
+    topicsLearnedOne: "1 topic learned",
+    topicsLearnedMany: "{n} topics learned",
     micSteps: [
       "1. Tap the lock (🔒) or mic icon in the address bar",
       "2. Set Microphone to 'Allow'",

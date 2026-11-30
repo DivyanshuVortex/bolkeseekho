@@ -206,6 +206,7 @@ export const Diagram2DSpecSchema = z
     theme: z.enum(["space", "sky", "lab", "blueprint", "warm"]).catch("blueprint").optional(),
     title: z.string().optional(),
     subtitle: z.string().optional(),
+    imageUrl: z.string().url().max(600).optional(),
     svg: z.string().max(18000).optional(),
     elements: z.array(Diagram2DElementSchema).max(60).optional(),
     layout: Diagram2DLayoutElementSchema.optional(),
@@ -213,11 +214,12 @@ export const Diagram2DSpecSchema = z
   .refine(
     (d) =>
       Boolean(
-        (d.svg && d.svg.trim().length > 0) ||
+        (d.imageUrl && d.imageUrl.trim().length > 0) ||
+          (d.svg && d.svg.trim().length > 0) ||
           (d.elements && d.elements.length > 0) ||
           d.layout
       ),
-    { message: "diagram2d must include svg markup, elements, or layout" }
+    { message: "diagram2d must include imageUrl, svg markup, elements, or layout" }
   );
 
 export const Scene3DObjectSchema = z.object({
@@ -254,6 +256,17 @@ export const Scene3DObjectSchema = z.object({
     .optional(),
   ringColor: ColorSchema.optional(),
   label: z.string().optional(),
+  assetQuery: z.string().min(1).max(60).optional(),
+  assetUrl: z.string().min(1).max(400).optional(),
+  assetMeta: z
+    .object({
+      title: z.string().max(120).optional(),
+      author: z.string().max(120).optional(),
+      license: z.string().max(80).optional(),
+      sourceUrl: z.string().max(400).optional(),
+      provider: z.string().max(80).optional(),
+    })
+    .optional(),
   spin: z.number().optional(),
   bob: z.boolean().optional(),
   orbitRadius: z.number().optional(),
@@ -341,10 +354,18 @@ export const QuickCheckSchema = z.object({
   feedback: LineSchema,
 });
 
+export const ZoomRegionSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  scale: z.number().min(1).max(3.2),
+});
+
 export const VisualPatchSchema = z.object({
   focusIds: z.array(z.string().min(1)).max(12).optional(),
+  hiddenIds: z.array(z.string().min(1)).max(16).optional(),
   dimOthers: z.boolean().optional(),
   cameraHint: Vec3Schema.optional(),
+  zoomRegion: ZoomRegionSchema.optional(),
   badge: z.string().max(48).optional(),
   layoutActiveId: z.string().max(48).optional(),
 });
@@ -389,7 +410,7 @@ export const LessonSchema = z
     topicId: z.string().min(1),
     title: LineSchema,
     baseVisual: VisualSpecSchema.optional(),
-    steps: z.array(LessonStepSchema).min(3).max(6),
+    steps: z.array(LessonStepSchema).min(3).max(8),
     question: QuestionSchema.optional(),
     reteach: z.tuple([ReteachSchema, ReteachSchema]).optional(),
     source: z.enum(["library", "ai"]),
@@ -538,6 +559,57 @@ function clampDiagram2D(spec: Diagram2DSpec): Diagram2DSpec {
   };
 }
 
+function sanitizeAssetQuery(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  if (/https?:\/\/|[<>={};]/i.test(raw)) return undefined;
+  const cleaned = raw
+    .replace(/[^a-zA-Z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function sanitizeAssetUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("/api/assets/file?") ||
+      (trimmed.startsWith("/models/") &&
+        trimmed.toLowerCase().endsWith(".glb") &&
+        !trimmed.includes(".."))) &&
+    trimmed.length <= 400
+  ) {
+    return trimmed;
+  }
+  try {
+    const u = new URL(trimmed);
+    const isGlb =
+      u.protocol === "https:" &&
+      !u.port &&
+      !u.username &&
+      !u.password &&
+      !u.pathname.includes("..") &&
+      u.pathname.toLowerCase().endsWith(".glb");
+    if (!isGlb || trimmed.length > 400) return undefined;
+
+    const isSi =
+      u.hostname === "3d-api.si.edu" && u.pathname.startsWith("/content/document/");
+    const isHumanAtlas =
+      u.hostname === "cdn.humanatlas.io" && u.pathname.startsWith("/digital-objects/");
+    const isGithubRaw =
+      u.hostname === "raw.githubusercontent.com" &&
+      (u.pathname.startsWith("/KhronosGroup/glTF-Sample-Assets/") ||
+        u.pathname.startsWith("/nasa/NASA-3D-Resources/") ||
+        u.pathname.startsWith("/mrdoob/three.js/"));
+    const isPolyPizza = u.hostname === "static.poly.pizza";
+
+    return isSi || isHumanAtlas || isGithubRaw || isPolyPizza ? trimmed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function clampScene3D(spec: Scene3DSpec): Scene3DSpec {
   return {
     ...spec,
@@ -555,6 +627,17 @@ function clampScene3D(spec: Scene3DSpec): Scene3DSpec {
       gridW: o.gridW !== undefined ? clampNum(o.gridW, 1, 10) : undefined,
       gridH: o.gridH !== undefined ? clampInt(o.gridH, 2, 20) : undefined,
       label: o.label?.slice(0, 40),
+      assetQuery: sanitizeAssetQuery(o.assetQuery),
+      assetUrl: sanitizeAssetUrl(o.assetUrl),
+      assetMeta: o.assetMeta
+        ? {
+            title: o.assetMeta.title?.slice(0, 120),
+            author: o.assetMeta.author?.slice(0, 120),
+            license: o.assetMeta.license?.slice(0, 80),
+            sourceUrl: o.assetMeta.sourceUrl?.slice(0, 400),
+            provider: o.assetMeta.provider?.slice(0, 80),
+          }
+        : undefined,
       spin: o.spin !== undefined ? clampNum(o.spin, -5, 5) : undefined,
       orbitRadius:
         o.orbitRadius !== undefined ? clampNum(o.orbitRadius, 0, 5.5) : undefined,

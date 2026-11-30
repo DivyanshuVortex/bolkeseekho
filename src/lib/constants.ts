@@ -40,7 +40,7 @@ export const ANSWER_MATCH_THRESHOLD = 0.8;
 /** Only 2 built-in showcase topics remain; every other topic is generated dynamically by AI. */
 export const LIBRARY_TOPIC_IDS = [
   "solar-system",
-  "fractions",
+  "robotics",
 ] as const;
 
 export type LibraryTopicId = (typeof LIBRARY_TOPIC_IDS)[number];

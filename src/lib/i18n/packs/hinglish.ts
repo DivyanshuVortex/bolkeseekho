@@ -38,6 +38,13 @@ export const hinglish: Strings = {
     typeFieldLabel: "Topic likho",
     askFieldLabel: "Sawal likho",
     keyFactsTitle: "Zaroori baatein (kisi bhi point par dabakar poochho)",
+    tapToInterrupt: "Bol raha hoon — bolne ke liye mic dabao",
+    no3dModelTitle: "Iska 3D model abhi available nahi hai",
+    no3dModelBody:
+      'Abhi "{topic}" ke liye 3D model nahi ban paaya. Mic dabakar dobara poochho ya neeche se doosra topic chuno.',
+    cancelBuild: "Cancel",
+    topicsLearnedOne: "1 topic seekha",
+    topicsLearnedMany: "{n} topics seekhe",
     micSteps: [
       "1. Upar address bar mein lock (🔒) ya mic icon dabao",
       "2. Microphone ko 'Allow' chuno",

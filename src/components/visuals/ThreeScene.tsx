@@ -5,8 +5,11 @@
 //   2) True Perspective-Projected Software 3D Canvas Renderer powered by Three.js Matrix4 +
 //      Vector3.project() with face depth sorting & lighting when WebGL is disabled.
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import type {
   Diagram2DSpec,
   Scene3DObject,
@@ -35,46 +38,58 @@ export interface ThreeSceneProps {
 function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
-  c.height = 128;
+  c.height = 256;
   const ctx = c.getContext("2d");
   if (ctx) {
     ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillRect(0, 0, 256, 256);
 
     if (kind === "earth") {
       ctx.fillStyle = "#0284c7";
-      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillRect(0, 0, 256, 256);
       ctx.fillStyle = "#22c55e";
       for (const [x, y, rx, ry] of [
-        [60, 52, 28, 18],
-        [155, 48, 34, 22],
-        [185, 86, 22, 16],
-        [95, 92, 20, 14],
+        [60, 80, 28, 18],
+        [155, 72, 34, 22],
+        [185, 130, 22, 16],
+        [95, 148, 20, 14],
+        [110, 50, 24, 15],
+        [210, 160, 18, 12],
       ] as const) {
         ctx.beginPath();
         ctx.ellipse(x, y, rx, ry, 0.3, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.fillStyle = "rgba(255,255,255,0.45)";
-      ctx.fillRect(0, 0, 256, 12);
-      ctx.fillRect(0, 116, 256, 12);
+      ctx.fillRect(0, 0, 256, 14);
+      ctx.fillRect(0, 242, 256, 14);
     } else if (kind === "sun") {
-      const grad = ctx.createLinearGradient(0, 0, 256, 128);
-      grad.addColorStop(0, "#fbbf24");
-      grad.addColorStop(0.5, "#f97316");
-      grad.addColorStop(1, "#facc15");
+      // Centered radial gradient on square canvas — no directional shading
+      const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 140);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.18, "#fffbeb");
+      grad.addColorStop(0.52, "#fde047");
+      grad.addColorStop(0.82, "#fbbf24");
+      grad.addColorStop(1, "#f59e0b");
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillRect(0, 0, 256, 256);
+      // Subtle bright granule flecks
+      ctx.fillStyle = "rgba(255, 251, 235, 0.32)";
+      for (let i = 0; i < 18; i++) {
+        ctx.beginPath();
+        ctx.arc((i * 47 + 20) % 256, (i * 37 + 10) % 256, 6 + (i % 4) * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (kind === "banded") {
       const bands = ["#ea580c", "#fed7aa", "#c2410c", "#fdba74", "#9a3412", "#fde68a"];
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 20; i++) {
         ctx.fillStyle = bands[i % bands.length]!;
         ctx.fillRect(0, i * 13, 256, 13);
       }
     } else if (kind === "striped") {
       ctx.fillStyle = "rgba(255,255,255,0.22)";
       for (let i = 0; i < 8; i++) {
-        ctx.fillRect(i * 32, 0, 12, 128);
+        ctx.fillRect(i * 32, 0, 12, 256);
       }
     } else if (kind === "metallic") {
       const grad = ctx.createLinearGradient(0, 0, 256, 0);
@@ -83,7 +98,7 @@ function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTextu
       grad.addColorStop(0.7, "#f8fafc");
       grad.addColorStop(1, "#1e293b");
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillRect(0, 0, 256, 256);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -91,33 +106,69 @@ function makeProceduralTexture(kind: string, baseHex: string): THREE.CanvasTextu
   return tex;
 }
 
-function makeTextSprite(text: string, color = "#fef3c7"): THREE.Sprite {
-  const canvas = document.createElement("canvas");
-  canvas.width = 300;
-  canvas.height = 88;
-  const ctx = canvas.getContext("2d");
+function makeGlowTexture(colorHex: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+    const col = new THREE.Color(colorHex);
+    const r = Math.round(col.r * 255);
+    const g = Math.round(col.g * 255);
+    const b = Math.round(col.b * 255);
+    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 64);
+    grad.addColorStop(0, `rgba(255, 251, 235, 0.85)`);
+    grad.addColorStop(0.32, `rgba(${r}, ${g}, ${b}, 0.55)`);
+    grad.addColorStop(0.68, `rgba(249, 115, 22, 0.18)`);
+    grad.addColorStop(1, `rgba(0, 0, 0, 0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeTextSprite(text: string, color = "#fffbeb"): THREE.Sprite {
+  const shortText = text.slice(0, 24);
+  const canvas = document.createElement("canvas");
+  canvas.width = 340;
+  canvas.height = 84;
+  const ctx = canvas.getContext("2d");
+  let pillW = 240;
+  if (ctx) {
+    ctx.font = "bold 26px system-ui, sans-serif";
+    const measured = ctx.measureText(shortText).width;
+    pillW = Math.min(324, Math.max(96, Math.ceil(measured + 40)));
+    const rx = (340 - pillW) / 2;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
     ctx.beginPath();
-    ctx.roundRect(10, 12, 280, 64, 18);
+    ctx.roundRect(rx, 10, pillW, 64, 18);
     ctx.fill();
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.78)";
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.fillStyle = color;
-    ctx.font = "bold 28px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text.slice(0, 24), 150, 44);
+    ctx.fillText(shortText, 170, 42);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
+    new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    })
   );
-  sprite.scale.set(2.3, 0.68, 1);
+  sprite.scale.set(1.65, 0.41, 1);
+  sprite.renderOrder = 999;
   sprite.userData.label = text;
+  sprite.userData.pillRatio = pillW / 340;
   return sprite;
 }
 
@@ -217,6 +268,15 @@ interface RenderEntity {
   texture?: string;
   ringColor?: string;
   label?: string;
+  assetQuery?: string;
+  assetUrl?: string;
+  assetMeta?: {
+    title?: string;
+    author?: string;
+    license?: string;
+    sourceUrl?: string;
+    provider?: string;
+  };
   emissive?: boolean;
   bob?: boolean;
   bobPhase?: number;
@@ -459,6 +519,9 @@ function specToBlueprint(spec: VisualSpec | null): BuiltBlueprint {
       texture: o.texture,
       ringColor: o.ringColor,
       label: o.label,
+      assetQuery: o.assetQuery,
+      assetUrl: o.assetUrl,
+      assetMeta: o.assetMeta,
       spin: o.spin,
       bob: o.bob,
       bobPhase: idx * 0.6,
@@ -507,23 +570,39 @@ function drawPillLabel(
   text: string,
   x: number,
   y: number,
-  color = "#fef3c7",
-  border = "rgba(245, 158, 11, 0.75)"
+  color = "#fffbeb",
+  border = "rgba(251, 191, 36, 0.85)",
+  lightTheme = false,
+  anchor?: { x: number; y: number }
 ) {
   ctx.save();
-  ctx.font = "bold 12px system-ui, sans-serif";
-  const tw = Math.min(220, ctx.measureText(text).width + 18);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  if (anchor && Math.hypot(anchor.x - x, anchor.y - y) > 10) {
+    ctx.strokeStyle = lightTheme ? "rgba(59, 54, 49, 0.65)" : "rgba(254, 243, 199, 0.72)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(anchor.x, anchor.y);
+    ctx.lineTo(x, y + 13);
+    ctx.stroke();
+
+    ctx.fillStyle = lightTheme ? "#3B3631" : "#fbbf24";
+    ctx.beginPath();
+    ctx.arc(anchor.x, anchor.y, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.font = "bold 13.5px system-ui, sans-serif";
+  const tw = Math.min(240, ctx.measureText(text).width + 20);
+  const clampedX = Math.max(tw / 2 + 10, Math.min(ctx.canvas.width / (window.devicePixelRatio || 1) - tw / 2 - 10, x));
+  ctx.fillStyle = lightTheme ? "rgba(255, 253, 245, 0.96)" : "rgba(15, 23, 42, 0.94)";
   ctx.beginPath();
-  ctx.roundRect(x - tw / 2, y - 12, tw, 24, 9);
+  ctx.roundRect(clampedX - tw / 2, y - 13, tw, 26, 10);
   ctx.fill();
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = lightTheme ? "#3B3631" : border;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.fillStyle = color;
+  ctx.fillStyle = lightTheme ? "#3B3631" : color;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, x, y);
+  ctx.fillText(text.slice(0, 28), clampedX, y);
   ctx.restore();
 }
 
@@ -550,6 +629,9 @@ const WEDGE_FACES: number[][] = [
 
 interface LiveSceneParams {
   focusIds: string[];
+  hiddenIds: string[];
+  selectedComponentId: string | null;
+  hiddenComponentIds: string[];
   dimOthers: boolean;
   control?: StepControl;
   controlValue?: number;
@@ -582,7 +664,7 @@ function runSoftware3D(
   container.appendChild(canvas);
 
   const ctx = canvas.getContext("2d");
-  if (!ctx) return () => {};
+  if (!ctx) return () => { };
 
   const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100);
   let camZ = blueprint.cameraPos[2];
@@ -626,6 +708,7 @@ function runSoftware3D(
     rotX = Math.max(-0.9, Math.min(0.9, rotX + dy * 0.007));
     lastX = e.clientX;
     lastY = e.clientY;
+    if (reducedMotion) drawFrame();
   };
   const onUp = (e: PointerEvent) => {
     if (dragging && !moved && onSelectLabel) {
@@ -645,6 +728,7 @@ function runSoftware3D(
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     camZ = Math.max(4.5, Math.min(14, camZ + e.deltaY * 0.005));
+    if (reducedMotion) drawFrame();
   };
 
   canvas.addEventListener("pointerdown", onDown);
@@ -665,7 +749,9 @@ function runSoftware3D(
   const sceneRotMat = new THREE.Matrix4();
 
   const drawFrame = () => {
-    rafId = requestAnimationFrame(drawFrame);
+    if (!reducedMotion) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
     const t = reducedMotion ? 0 : (performance.now() - startMs) / 1000;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.width / dpr;
@@ -699,20 +785,14 @@ function runSoftware3D(
     ctx.clearRect(0, 0, w, h);
 
     // Theme background + ambient studio aura
-    const auraGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
-    auraGrad.addColorStop(
-      0,
-      blueprint.theme === "lab"
-        ? "rgba(16, 185, 129, 0.16)"
-        : blueprint.theme === "sky"
-          ? "rgba(56, 189, 248, 0.16)"
-          : "rgba(99, 102, 241, 0.16)"
-    );
-    auraGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
-    ctx.fillStyle = auraGrad;
-    ctx.fillRect(0, 0, w, h);
+    const isLightTheme = blueprint.theme !== "space";
+    if (!isLightTheme) {
+      const auraGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+      auraGrad.addColorStop(0, "rgba(99, 102, 241, 0.16)");
+      auraGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = auraGrad;
+      ctx.fillRect(0, 0, w, h);
 
-    if (blueprint.theme === "space") {
       ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
       for (const st of stars) {
         ctx.beginPath();
@@ -720,10 +800,7 @@ function runSoftware3D(
         ctx.fill();
       }
     } else {
-      ctx.strokeStyle =
-        blueprint.theme === "lab"
-          ? "rgba(52, 211, 153, 0.1)"
-          : "rgba(148, 163, 184, 0.08)";
+      ctx.strokeStyle = "rgba(59, 54, 49, 0.12)";
       ctx.lineWidth = 1;
       for (let gx = -5; gx <= 5; gx += 1) {
         const a = projectVec(new THREE.Vector3(gx, -2.1, -5));
@@ -745,11 +822,11 @@ function runSoftware3D(
 
     // Orbit rings
     for (const ring of blueprint.orbitRings) {
-      ctx.strokeStyle = "rgba(148,163,184,0.38)";
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = isLightTheme ? "rgba(59, 54, 49, 0.32)" : "rgba(148,163,184,0.44)";
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      for (let i = 0; i <= 56; i++) {
-        const a = (i / 56) * Math.PI * 2;
+      for (let i = 0; i <= 72; i++) {
+        const a = (i / 72) * Math.PI * 2;
         const pt = projectVec(new THREE.Vector3(Math.cos(a) * ring.r, 0, Math.sin(a) * ring.r));
         if (i === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
@@ -757,8 +834,16 @@ function runSoftware3D(
       ctx.stroke();
     }
 
-    // Entities sorted back-to-front
+    // Entities sorted back-to-front; collect labels for top-most post-pass above particles
     hitBoxes.length = 0;
+    const pendingLabels: Array<{
+      text: string;
+      x: number;
+      y: number;
+      anchor?: { x: number; y: number };
+      color?: string;
+      border?: string;
+    }> = [];
     const sorted = blueprint.entities
       .map((ent) => {
         const wp = ent.pos.clone();
@@ -1048,19 +1133,37 @@ function runSoftware3D(
           else ctx.lineTo(pp.x, pp.y);
         });
         ctx.stroke();
+      } else if (ent.emissive) {
+        const r = Math.max(8, pxR);
+        const coreGrad = ctx.createRadialGradient(
+          centerProj.x,
+          centerProj.y,
+          r * 0.08,
+          centerProj.x,
+          centerProj.y,
+          r
+        );
+        coreGrad.addColorStop(0, "#fffbeb");
+        coreGrad.addColorStop(0.45, "#fde047");
+        coreGrad.addColorStop(0.82, ent.color);
+        coreGrad.addColorStop(1, "#f97316");
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(centerProj.x, centerProj.y, r, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         const r = Math.max(6, pxR);
         const grad = ctx.createRadialGradient(
-          centerProj.x - r * 0.32,
-          centerProj.y - r * 0.32,
+          centerProj.x - r * 0.25,
+          centerProj.y - r * 0.25,
           r * 0.1,
           centerProj.x,
           centerProj.y,
           r
         );
         grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.28, ent.color);
-        grad.addColorStop(1, "#090d16");
+        grad.addColorStop(0.32, ent.color);
+        grad.addColorStop(1, shadeHex(ent.color, 0.38));
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(centerProj.x, centerProj.y, r, 0, Math.PI * 2);
@@ -1098,15 +1201,24 @@ function runSoftware3D(
       }
 
       if (ent.label) {
-        let ly = centerProj.y - Math.max(14, pxR * 0.9) - 16;
-        // Nudge overlapping pills apart vertically so labels never stack on one another
-        for (const prev of hitBoxes) {
-          if (Math.abs(centerProj.x - prev.x) < 110 && Math.abs(ly - (prev.y - prev.r - 16)) < 26) {
-            ly -= 28;
+        const outerR = ent.emissive ? Math.max(24, pxR * 1.48) : Math.max(16, pxR * 1.15);
+        let ly = centerProj.y - outerR - 22;
+        let lx = centerProj.x;
+        // Nudge overlapping pills apart cleanly so labels never collide with rings or other pills
+        for (const prev of pendingLabels) {
+          if (Math.abs(lx - prev.x) < 130 && Math.abs(ly - prev.y) < 32) {
+            ly -= 32;
+            lx += lx >= w * 0.5 ? 28 : -28;
           }
         }
-        ly = Math.max(46, Math.min(h - 24, ly));
-        drawPillLabel(ctx, ent.label, centerProj.x, ly);
+        ly = Math.max(64, Math.min(h - 32, ly));
+        lx = Math.max(76, Math.min(w - 76, lx));
+        pendingLabels.push({
+          text: ent.label,
+          x: lx,
+          y: ly,
+          anchor: { x: centerProj.x, y: centerProj.y - Math.max(6, pxR) - 2 },
+        });
         hitBoxes.push({ label: ent.label, x: centerProj.x, y: centerProj.y, r: Math.max(16, pxR) });
       }
 
@@ -1184,13 +1296,55 @@ function runSoftware3D(
       }
 
       if (arr.label) {
-        drawPillLabel(ctx, arr.label, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 14, arr.color, arr.color);
+        pendingLabels.push({
+          text: arr.label,
+          x: (p1.x + p2.x) / 2,
+          y: (p1.y + p2.y) / 2 - 18,
+          color: arr.color,
+          border: arr.color,
+        });
       }
       ctx.restore();
     }
 
-    if (blueprint.title) {
-      drawPillLabel(ctx, blueprint.title, w / 2, 52);
+    // De-overlap and draw all labels in final top pass so particles never obscure them
+    const placedLabelBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    ctx.font = "bold 13.5px system-ui, sans-serif";
+    for (const lbl of pendingLabels) {
+      const tw = Math.min(240, ctx.measureText(lbl.text).width + 20);
+      const cx = Math.max(tw / 2 + 10, Math.min(w - tw / 2 - 10, lbl.x));
+      let cy = Math.max(22, Math.min(h - 22, lbl.y));
+      const padX = 6;
+      const halfH = 15;
+      const overlaps = (testY: number) =>
+        placedLabelBoxes.some(
+          (b) =>
+            cx - tw / 2 - padX < b.x2 &&
+            cx + tw / 2 + padX > b.x1 &&
+            testY - halfH < b.y2 &&
+            testY + halfH > b.y1
+        );
+      if (overlaps(cy)) {
+        for (let step = 1; step <= 6; step++) {
+          const downY = cy + step * 30;
+          if (downY <= h - 22 && !overlaps(downY)) {
+            cy = downY;
+            break;
+          }
+          const upY = cy - step * 30;
+          if (upY >= 22 && !overlaps(upY)) {
+            cy = upY;
+            break;
+          }
+        }
+      }
+      placedLabelBoxes.push({
+        x1: cx - tw / 2,
+        y1: cy - halfH,
+        x2: cx + tw / 2,
+        y2: cy + halfH,
+      });
+      drawPillLabel(ctx, lbl.text, cx, cy, lbl.color, lbl.border, isLightTheme, lbl.anchor);
     }
 
     ctx.restore();
@@ -1225,6 +1379,148 @@ function hasWebGL(): boolean {
 // Main Component (WebGL first, True Software-3D Projection Fallback)
 // ---------------------------------------------------------------------------
 
+interface ModelAttribution {
+  title: string;
+  author: string;
+  license: string;
+  sourceUrl?: string;
+}
+
+interface ModelComponentInfo {
+  id: string;
+  name: string;
+  parentEntityId: string;
+}
+
+interface ComponentHandle {
+  id: string;
+  name: string;
+  mesh: THREE.Mesh;
+  mats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }>;
+}
+
+const MAX_GLB_BYTES = 15 * 1024 * 1024;
+const BVH_MIN_VERTICES = 1500;
+
+async function readArrayBufferWithProgress(
+  resp: Response,
+  signal: AbortSignal,
+  onProgress: (pct: number) => void
+): Promise<ArrayBuffer> {
+  const totalHeader = Number(resp.headers.get("content-length"));
+  const expectedTotal =
+    Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : 0;
+
+  if (!resp.body) {
+    const buf = await resp.arrayBuffer();
+    onProgress(100);
+    return buf;
+  }
+
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+
+  while (true) {
+    if (signal.aborted) {
+      await reader.cancel().catch(() => {});
+      throw new DOMException("Aborted", "AbortError");
+    }
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    loaded += value.byteLength;
+    if (loaded > MAX_GLB_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error("asset_too_large");
+    }
+    chunks.push(value);
+    if (expectedTotal > 0) {
+      onProgress(Math.min(99, Math.round((loaded / expectedTotal) * 100)));
+    }
+  }
+
+  const merged = new Uint8Array(loaded);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  onProgress(100);
+  return merged.buffer;
+}
+
+function cleanComponentLabel(raw: string, fallback: string): string {
+  const cleaned = raw
+    .replace(/[_-]+/g, " ")
+    .replace(/\b(mesh|node|primitive|object|group)\s*\d*\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.length >= 2 ? cleaned.slice(0, 32) : fallback;
+}
+
+function disposeMaterialMaps(mat: THREE.Material) {
+  const rec = mat as unknown as Record<string, unknown>;
+  for (const key of [
+    "map",
+    "normalMap",
+    "roughnessMap",
+    "metalnessMap",
+    "aoMap",
+    "emissiveMap",
+    "alphaMap",
+  ]) {
+    const tex = rec[key];
+    if (tex instanceof THREE.Texture) {
+      tex.dispose();
+    }
+  }
+  mat.dispose();
+}
+
+function disposeObjectResources(rootObj: THREE.Object3D) {
+  rootObj.traverse((obj) => {
+    if (
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Points ||
+      obj instanceof THREE.Line
+    ) {
+      if (obj.geometry && "boundsTree" in obj.geometry) {
+        (obj.geometry as { boundsTree?: unknown }).boundsTree = undefined;
+      }
+      obj.geometry?.dispose();
+      if (Array.isArray(obj.material)) obj.material.forEach(disposeMaterialMaps);
+      else if (obj.material) disposeMaterialMaps(obj.material);
+    } else if (obj instanceof THREE.Sprite) {
+      disposeMaterialMaps(obj.material);
+    }
+  });
+}
+
+function collectMaterials(rootObj: THREE.Object3D): Array<{
+  mat: THREE.Material;
+  baseOpacity: number;
+  baseTransparent: boolean;
+}> {
+  const seen = new Set<THREE.Material>();
+  const out: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }> = [];
+  rootObj.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m && !seen.has(m)) {
+        seen.add(m);
+        out.push({
+          mat: m,
+          baseOpacity: typeof m.opacity === "number" ? m.opacity : 1,
+          baseTransparent: Boolean(m.transparent),
+        });
+      }
+    }
+  });
+  return out;
+}
+
 export function ThreeScene({
   spec,
   onFallback,
@@ -1234,24 +1530,63 @@ export function ThreeScene({
   control,
   controlValue,
 }: ThreeSceneProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const renderNowRef = useRef<(() => void) | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [assetUi, setAssetUi] = useState<{
+    forSpec: VisualSpec | null;
+    loadingCount: number;
+    progressPct: number | null;
+    attributions: ModelAttribution[];
+    failedLabels: string[];
+    components: ModelComponentInfo[];
+    selectedComponentId: string | null;
+    hiddenComponentIds: string[];
+    partsOpen: boolean;
+  }>({
+    forSpec: null,
+    loadingCount: 0,
+    progressPct: null,
+    attributions: [],
+    failedLabels: [],
+    components: [],
+    selectedComponentId: null,
+    hiddenComponentIds: [],
+    partsOpen: false,
+  });
   const liveRef = useRef<LiveSceneParams>({
     focusIds: [],
+    hiddenIds: [],
+    selectedComponentId: null,
+    hiddenComponentIds: [],
     dimOthers: true,
   });
 
-  liveRef.current = {
-    focusIds:
-      highlightIds && highlightIds.length > 0
-        ? highlightIds
-        : visualPatch?.focusIds ?? [],
-    dimOthers: visualPatch?.dimOthers ?? true,
-    control,
-    controlValue,
-  };
+  const activeSelectedComponentId =
+    assetUi.forSpec === spec ? assetUi.selectedComponentId : null;
+  const activeHiddenComponentIds = React.useMemo(
+    () => (assetUi.forSpec === spec ? assetUi.hiddenComponentIds : []),
+    [assetUi.forSpec, assetUi.hiddenComponentIds, spec]
+  );
 
   useEffect(() => {
-    const container = containerRef.current;
+    liveRef.current = {
+      focusIds:
+        highlightIds && highlightIds.length > 0
+          ? highlightIds
+          : visualPatch?.focusIds ?? [],
+      hiddenIds: visualPatch?.hiddenIds ?? [],
+      selectedComponentId: activeSelectedComponentId,
+      hiddenComponentIds: activeHiddenComponentIds,
+      dimOthers: visualPatch?.dimOthers ?? true,
+      control,
+      controlValue,
+    };
+    renderNowRef.current?.();
+  }, [activeSelectedComponentId, activeHiddenComponentIds, visualPatch, highlightIds, control, controlValue]);
+
+  useEffect(() => {
+    const container = stageRef.current;
     if (!container) return;
 
     const blueprint = specToBlueprint(spec);
@@ -1273,7 +1608,8 @@ export function ThreeScene({
 
     const width = Math.max(240, container.clientWidth);
     const height = Math.max(200, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isCoarseMobile = window.matchMedia?.("(pointer: coarse)").matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarseMobile ? 1.5 : 2));
     renderer.setSize(width, height);
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
@@ -1302,7 +1638,7 @@ export function ThreeScene({
         new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.08 }))
       );
     } else {
-      const grid = new THREE.GridHelper(12, 12, 0x334155, 0x1e293b);
+      const grid = new THREE.GridHelper(12, 12, 0x6b645c, 0x9aa396);
       grid.position.y = -2.2;
       scene.add(grid);
     }
@@ -1322,13 +1658,25 @@ export function ThreeScene({
     const orbiters: Array<{ pivot: THREE.Group; speed: number }> = [];
     const bobbers: Array<{ mesh: THREE.Object3D; baseY: number; phase: number }> = [];
     const spinners: Array<{ id: string; mesh: THREE.Object3D; speed: number }> = [];
+    const labelSprites: Array<{ sprite: THREE.Sprite; baseY: number; leader?: THREE.Line }> = [];
     const entityHandles: Array<{
       id: string;
       holder: THREE.Group;
-      mat: THREE.Material;
-      baseOpacity: number;
-      baseTransparent: boolean;
+      mats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }>;
+      components?: ComponentHandle[];
       baseScale: THREE.Vector3;
+    }> = [];
+    const pendingAssetLoads: Array<{
+      ent: RenderEntity;
+      holder: THREE.Group;
+      fallbackMesh: THREE.Mesh;
+      handle: {
+        id: string;
+        holder: THREE.Group;
+        mats: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean }>;
+        components?: ComponentHandle[];
+        baseScale: THREE.Vector3;
+      };
     }> = [];
 
     for (const ent of blueprint.entities) {
@@ -1360,7 +1708,12 @@ export function ThreeScene({
       } else if (ent.kind === "cone") {
         geo = new THREE.ConeGeometry(ent.radius, ent.scale[1] * 1.4, 24);
       } else if (ent.kind === "torus") {
-        geo = new THREE.TorusGeometry(ent.radius, 0.14, 16, 48);
+        geo = new THREE.TorusGeometry(
+          ent.radius,
+          Math.min(0.055, Math.max(0.024, ent.radius * 0.04)),
+          16,
+          64
+        );
       } else if (ent.kind === "wave") {
         const curve = new THREE.CatmullRomCurve3(
           sampleWavePoints(ent.amplitude ?? 0.45, ent.frequency ?? 2.2, ent.scale[0] || 1, 36)
@@ -1388,20 +1741,20 @@ export function ThreeScene({
 
       const mat = ent.emissive
         ? new THREE.MeshBasicMaterial({
-            color: ent.color,
-            map: tex,
-            transparent: baseTransparent,
-            opacity: baseOpacity,
-          })
+          color: tex ? 0xffffff : ent.color,
+          ...(tex ? { map: tex } : {}),
+          transparent: baseTransparent,
+          opacity: baseOpacity,
+        })
         : new THREE.MeshStandardMaterial({
-            color: tex ? 0xffffff : ent.color,
-            map: tex,
-            roughness: ent.texture === "metallic" ? 0.22 : 0.45,
-            metalness: ent.texture === "metallic" ? 0.65 : 0.05,
-            transparent: baseTransparent,
-            opacity: baseOpacity,
-            side: ent.kind === "wedge" ? THREE.DoubleSide : THREE.FrontSide,
-          });
+          color: tex ? 0xffffff : ent.color,
+          ...(tex ? { map: tex } : {}),
+          roughness: ent.texture === "metallic" ? 0.22 : 0.45,
+          metalness: ent.texture === "metallic" ? 0.65 : 0.05,
+          transparent: baseTransparent,
+          opacity: baseOpacity,
+          side: ent.kind === "wedge" ? THREE.DoubleSide : THREE.FrontSide,
+        });
 
       const mesh = new THREE.Mesh(geo, mat);
       if (ent.kind === "sphere") mesh.scale.set(...ent.scale);
@@ -1410,6 +1763,22 @@ export function ThreeScene({
 
       const holder = new THREE.Group();
       holder.add(mesh);
+
+      if (ent.emissive && ent.kind === "sphere") {
+        const glowSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: makeGlowTexture(ent.color),
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 0.9,
+          })
+        );
+        const gs = ent.radius * 3.8;
+        glowSprite.scale.set(gs, gs, 1);
+        glowSprite.renderOrder = 0;
+        holder.add(glowSprite);
+      }
 
       if (ent.ringColor) {
         const satRing = new THREE.Mesh(
@@ -1426,19 +1795,40 @@ export function ThreeScene({
       }
 
       if (ent.label) {
+        const labelY = ent.emissive ? ent.radius * 1.48 + 0.55 : ent.radius + 0.68;
+        const leaderGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, ent.radius * 1.04, 0),
+          new THREE.Vector3(0, labelY - 0.24, 0),
+        ]);
+        const leaderLine = new THREE.Line(
+          leaderGeo,
+          new THREE.LineBasicMaterial({
+            color: 0xfef3c7,
+            transparent: true,
+            opacity: 0.72,
+          })
+        );
+        holder.add(leaderLine);
+
         const sp = makeTextSprite(ent.label);
-        sp.position.set(0, ent.radius + 0.55, 0);
+        sp.position.set(0, labelY, 0);
         holder.add(sp);
+        labelSprites.push({ sprite: sp, baseY: labelY, leader: leaderLine });
       }
 
-      entityHandles.push({
+      const handle = {
         id: ent.id,
         holder,
-        mat,
-        baseOpacity,
-        baseTransparent,
+        mats: [{ mat, baseOpacity, baseTransparent }],
         baseScale: holder.scale.clone(),
-      });
+      };
+      entityHandles.push(handle);
+
+      if (ent.assetQuery || ent.assetUrl) {
+        // Show primitive fallback while external GLB downloads so stage is never blank.
+        mesh.visible = true;
+        pendingAssetLoads.push({ ent, holder, fallbackMesh: mesh, handle });
+      }
 
       if (ent.spin) spinners.push({ id: ent.id, mesh, speed: ent.spin });
 
@@ -1484,11 +1874,13 @@ export function ThreeScene({
       pGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       const pMat = new THREE.PointsMaterial({
         color: ps.color,
-        size: 0.14,
+        size: 0.12,
         transparent: true,
-        opacity: 0.88,
+        depthWrite: false,
+        opacity: 0.85,
       });
       const pointsObj = new THREE.Points(pGeo, pMat);
+      pointsObj.renderOrder = 1;
       root.add(pointsObj);
       particleSystems.push({ spec: ps, geo: pGeo, mat: pMat, positions, angles, count, spread });
     }
@@ -1508,19 +1900,17 @@ export function ThreeScene({
       }
     }
 
-    if (blueprint.title) {
-      const titleSp = makeTextSprite(blueprint.title);
-      titleSp.position.set(0, 2.5, 0);
-      root.add(titleSp);
-    }
-
     let dragging = false;
     let moved = false;
     let lastX = 0;
     let lastY = 0;
     let rotY = 0;
     let rotX = 0;
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    let rafId = 0;
+
     const raycaster = new THREE.Raycaster();
+    raycaster.firstHitOnly = true;
     const pointerNdc = new THREE.Vector2();
 
     const onDown = (e: PointerEvent) => {
@@ -1540,9 +1930,10 @@ export function ThreeScene({
       lastY = e.clientY;
       root.rotation.y = rotY;
       root.rotation.x = rotX;
+      if (reducedMotion) renderNowRef.current?.();
     };
     const onUp = (e: PointerEvent) => {
-      if (dragging && !moved && onSelectLabel) {
+      if (dragging && !moved) {
         const rect = dom.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1550,11 +1941,26 @@ export function ThreeScene({
           raycaster.setFromCamera(pointerNdc, camera);
           const hits = raycaster.intersectObjects(root.children, true);
           for (const hit of hits) {
-            const hitLabel = hit.object?.userData?.label as string | undefined;
-            if (hitLabel) {
-              onSelectLabel(hitLabel);
-              break;
+            if (!hit.object.visible) continue;
+            const compId = hit.object?.userData?.componentId as string | undefined;
+            const hitLabel =
+              (hit.object?.userData?.componentName as string | undefined) ??
+              (hit.object?.userData?.label as string | undefined);
+            if (compId) {
+              setAssetUi((prev) =>
+                prev.forSpec === spec
+                  ? {
+                      ...prev,
+                      selectedComponentId:
+                        prev.selectedComponentId === compId ? null : compId,
+                    }
+                  : prev
+              );
             }
+            if (hitLabel && onSelectLabel) {
+              onSelectLabel(hitLabel);
+            }
+            if (compId || hitLabel) break;
           }
         }
       }
@@ -1563,6 +1969,7 @@ export function ThreeScene({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       camera.position.z = Math.max(4.5, Math.min(14, camera.position.z + e.deltaY * 0.005));
+      if (reducedMotion) renderNowRef.current?.();
     };
 
     const dom = renderer.domElement;
@@ -1579,48 +1986,412 @@ export function ThreeScene({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (reducedMotion) renderNowRef.current?.();
     });
     ro.observe(container);
 
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    let rafId = 0;
-    const clock = new THREE.Clock();
+    let cancelled = false;
+    const assetAbort = new AbortController();
+    let dracoLoader: DRACOLoader | null = null;
+    let startAssetsTimer: number | null = null;
 
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      const dt = clock.getDelta();
-      const elapsed = clock.elapsedTime;
+    if (pendingAssetLoads.length > 0) {
+      dracoLoader = new DRACOLoader();
+      dracoLoader.setDecoderPath("/api/assets/draco/");
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.setDRACOLoader(dracoLoader);
+
+      const expectedCount = pendingAssetLoads.length;
+      const pctMap = new Map<string, number>();
+      const pushProgress = (id: string, pct: number) => {
+        pctMap.set(id, pct);
+        const total = Array.from(pctMap.values()).reduce((a, b) => a + b, 0);
+        const avg = Math.round(total / expectedCount);
+        setAssetUi((prev) =>
+          prev.forSpec === spec ? { ...prev, progressPct: avg } : prev
+        );
+      };
+
+      // Defer one tick so React Strict Mode's dev unmount cancels cleanly before network fetches.
+      startAssetsTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        setAssetUi({
+          forSpec: spec,
+          loadingCount: expectedCount,
+          progressPct: 0,
+          attributions: [],
+          failedLabels: [],
+          components: [],
+          selectedComponentId: null,
+          hiddenComponentIds: [],
+          partsOpen: false,
+        });
+
+        for (const item of pendingAssetLoads) {
+        (async () => {
+          let glbAttached = false;
+          try {
+            let fetchUrl: string | null = null;
+            let metaTitle: string | undefined;
+            let metaAuthor: string | undefined;
+            let metaLicense: string | undefined;
+            let metaSourceUrl: string | undefined;
+
+            if (item.ent.assetUrl) {
+              fetchUrl =
+                item.ent.assetUrl.startsWith("/api/assets/file?") ||
+                item.ent.assetUrl.startsWith("/models/")
+                  ? item.ent.assetUrl
+                  : `/api/assets/file?url=${encodeURIComponent(item.ent.assetUrl)}`;
+              metaTitle =
+                item.ent.assetMeta?.title || item.ent.label || "External 3D Model";
+              metaAuthor =
+                item.ent.assetMeta?.author ||
+                item.ent.assetMeta?.provider ||
+                "External Source";
+              metaLicense = item.ent.assetMeta?.license || "External GLB";
+              metaSourceUrl =
+                item.ent.assetMeta?.sourceUrl ||
+                (item.ent.assetUrl.startsWith("https://")
+                  ? item.ent.assetUrl
+                  : undefined);
+            } else if (item.ent.assetQuery) {
+              const resolveResp = await fetch("/api/assets/resolve", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: assetAbort.signal,
+                body: JSON.stringify({ objectName: item.ent.assetQuery }),
+              });
+              if (!resolveResp.ok) return;
+
+              const resolved = (await resolveResp.json()) as {
+                found?: boolean;
+                assetUrl?: string;
+                title?: string;
+                author?: string;
+                license?: string;
+                sourceUrl?: string;
+              };
+              if (
+                !resolved.found ||
+                typeof resolved.assetUrl !== "string" ||
+                !resolved.assetUrl.startsWith("/api/assets/file?")
+              ) {
+                return;
+              }
+              fetchUrl = resolved.assetUrl;
+              metaTitle = resolved.title;
+              metaAuthor = resolved.author;
+              metaLicense = resolved.license;
+              metaSourceUrl = resolved.sourceUrl;
+            }
+
+            if (!fetchUrl) {
+              throw new Error("External 3D model could not be resolved");
+            }
+
+            // Load optional Meshopt decoder without blocking standard/Draco GLB models on chunk failures.
+            const meshoptPromise = import("three/examples/jsm/libs/meshopt_decoder.module.js")
+              .then(async (m) => {
+                await m.MeshoptDecoder.ready;
+                return m.MeshoptDecoder;
+              })
+              .catch(() => null);
+
+            let buffer: ArrayBuffer | null = null;
+            let lastFetchErr: unknown = null;
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const fileResp = await fetch(fetchUrl, { signal: assetAbort.signal });
+                if (!fileResp.ok) {
+                  throw new Error(`HTTP ${fileResp.status}`);
+                }
+                const nextBuf = await readArrayBufferWithProgress(
+                  fileResp,
+                  assetAbort.signal,
+                  (pct) => {
+                    if (!cancelled) pushProgress(item.ent.id, pct);
+                  }
+                );
+                if (nextBuf.byteLength === 0 || nextBuf.byteLength > MAX_GLB_BYTES) {
+                  throw new Error("Invalid GLB size");
+                }
+                buffer = nextBuf;
+                break;
+              } catch (fetchErr) {
+                lastFetchErr = fetchErr;
+                if (cancelled || assetAbort.signal.aborted) throw fetchErr;
+                if (attempt === 0) {
+                  await new Promise((r) => setTimeout(r, 450));
+                }
+              }
+            }
+            if (!buffer) {
+              throw lastFetchErr ?? new Error("GLB download failed");
+            }
+            if (cancelled) return;
+
+            const meshoptDecoder = await meshoptPromise;
+            if (meshoptDecoder) {
+              gltfLoader.setMeshoptDecoder(meshoptDecoder);
+            }
+
+            const gltf = await gltfLoader.parseAsync(buffer, "");
+            if (cancelled) {
+              disposeObjectResources(gltf.scene);
+              return;
+            }
+
+            const box = new THREE.Box3().setFromObject(gltf.scene);
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const maxDim = Math.max(size.x, size.y, size.z);
+            if (!Number.isFinite(maxDim) || maxDim <= 0.0001) {
+              disposeObjectResources(gltf.scene);
+              return;
+            }
+
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+
+            const targetSize = Math.max(0.8, item.ent.radius * 2.2);
+            const wrapper = new THREE.Group();
+            gltf.scene.position.sub(center);
+            wrapper.add(gltf.scene);
+            wrapper.scale.setScalar(targetSize / maxDim);
+            wrapper.rotation.copy(item.ent.rot);
+
+            // Isolate per-component materials, build BVH on dense meshes, and index named parts
+            const seenMat = new Set<THREE.Material>();
+            const components: ComponentHandle[] = [];
+            let partIdx = 0;
+
+            wrapper.traverse((obj) => {
+              if (!(obj instanceof THREE.Mesh)) return;
+              partIdx += 1;
+              const fallbackName = item.ent.label
+                ? `${item.ent.label} Part ${partIdx}`
+                : `Part ${partIdx}`;
+              const rawName = obj.name || obj.parent?.name || "";
+              const compName = cleanComponentLabel(rawName, fallbackName);
+              const compId = `${item.ent.id}::part-${partIdx}`;
+
+              const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              const clonedMats = rawMats.map((m) => {
+                if (!m) return m;
+                if (!seenMat.has(m)) {
+                  seenMat.add(m);
+                  return m;
+                }
+                return m.clone();
+              });
+              obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0]!;
+
+              const compMats = clonedMats
+                .filter((m): m is THREE.Material => Boolean(m))
+                .map((m) => ({
+                  mat: m,
+                  baseOpacity: typeof m.opacity === "number" ? m.opacity : 1,
+                  baseTransparent: Boolean(m.transparent),
+                }));
+
+              const posAttr = obj.geometry?.getAttribute("position");
+              if (posAttr && posAttr.count >= BVH_MIN_VERTICES && !obj.geometry.boundsTree) {
+                try {
+                  obj.geometry.boundsTree = new MeshBVH(obj.geometry);
+                  obj.raycast = acceleratedRaycast;
+                } catch {
+                  // Continue without BVH acceleration if a mesh uses non-standard topology
+                }
+              }
+
+              obj.userData.componentId = compId;
+              obj.userData.componentName = compName;
+              obj.userData.label = compName;
+              components.push({ id: compId, name: compName, mesh: obj, mats: compMats });
+            });
+
+            const mats = collectMaterials(wrapper);
+            if (mats.length === 0) {
+              disposeObjectResources(wrapper);
+              return;
+            }
+
+            item.holder.remove(item.fallbackMesh);
+            disposeObjectResources(item.fallbackMesh);
+            item.holder.add(wrapper);
+            glbAttached = true;
+            item.handle.mats = mats;
+            item.handle.components = components.length > 0 ? components : undefined;
+
+            const spinEntry = spinners.find((s) => s.id === item.ent.id);
+            if (spinEntry) spinEntry.mesh = wrapper;
+
+            if (reducedMotion) renderNowRef.current?.();
+
+            setAssetUi((prev) => {
+              const base =
+                prev.forSpec === spec
+                  ? prev
+                  : {
+                      forSpec: spec,
+                      loadingCount: 0,
+                      progressPct: null,
+                      attributions: [],
+                      failedLabels: [],
+                      components: [],
+                      selectedComponentId: null,
+                      hiddenComponentIds: [],
+                      partsOpen: false,
+                    };
+              const nextComps =
+                components.length > 1
+                  ? [
+                      ...base.components,
+                      ...components.map((c) => ({
+                        id: c.id,
+                        name: c.name,
+                        parentEntityId: item.ent.id,
+                      })),
+                    ]
+                  : base.components;
+              const nextAttrs =
+                metaTitle && metaAuthor && metaLicense
+                  ? [
+                      ...base.attributions,
+                      {
+                        title: metaTitle,
+                        author: metaAuthor,
+                        license: metaLicense,
+                        sourceUrl: metaSourceUrl,
+                      },
+                    ]
+                  : base.attributions;
+              return {
+                ...base,
+                components: nextComps,
+                attributions: nextAttrs,
+              };
+            });
+          } catch (err) {
+            if (!cancelled) {
+              item.fallbackMesh.visible = true;
+              const failLabel =
+                item.ent.assetMeta?.title || item.ent.label || item.ent.assetQuery || "3D model";
+              setAssetUi((prev) =>
+                prev.forSpec === spec
+                  ? {
+                      ...prev,
+                      failedLabels: prev.failedLabels.includes(failLabel)
+                        ? prev.failedLabels
+                        : [...prev.failedLabels, failLabel],
+                    }
+                  : prev
+              );
+              console.warn("[ThreeScene] GLB asset load failed:", item.ent.id, err);
+            }
+          } finally {
+            if (!cancelled && !glbAttached) {
+              item.fallbackMesh.visible = true;
+            }
+            if (!cancelled) {
+              setAssetUi((prev) =>
+                prev.forSpec === spec
+                  ? {
+                      ...prev,
+                      loadingCount: Math.max(0, prev.loadingCount - 1),
+                      progressPct: prev.loadingCount <= 1 ? null : prev.progressPct,
+                    }
+                  : prev
+              );
+            }
+          }
+        })();
+        }
+      }, 0);
+    }
+
+    const startTimeMs = performance.now();
+    let lastTimeMs = startTimeMs;
+
+    const applyAndRender = (advanceAnimations: boolean) => {
+      const nowMs = performance.now();
+      const dt = Math.min(0.1, Math.max(0, (nowMs - lastTimeMs) / 1000));
+      lastTimeMs = nowMs;
+      const elapsed = (nowMs - startTimeMs) / 1000;
       const live = liveRef.current;
       const focusIds = live.focusIds;
       const hasFocus = focusIds.length > 0;
+      const hiddenAll = new Set([...live.hiddenIds, ...live.hiddenComponentIds]);
       const ctrl = live.control;
       const ctrlScalar = ctrl ? resolveControlScalar(ctrl, live.controlValue) : 1;
 
-      // Apply focusPerSentence / visualPatch highlight & interactive control bindings
+      // Apply focusPerSentence / visualPatch highlight, component selection & visibility, and controls
       for (const h of entityHandles) {
+        const entityHidden = hiddenAll.has(h.id);
+        h.holder.visible = !entityHidden;
+        if (entityHidden) continue;
+
         const isFocused = !hasFocus || focusIds.includes(h.id);
         const isCtrlTarget = Boolean(ctrl && ctrl.bind.targetId === h.id);
 
-        let targetOpacity = h.baseOpacity;
-        if (hasFocus && !isFocused && live.dimOthers) {
-          targetOpacity = 0.24;
-        }
-        if (
-          isCtrlTarget &&
-          (ctrl?.bind.property === "opacity" || ctrl?.bind.property === "active")
-        ) {
-          targetOpacity = 0.12 + ctrlScalar * 0.88;
-        }
+        if (h.components && h.components.length > 0) {
+          const selectedInThisEntity =
+            live.selectedComponentId !== null &&
+            h.components.some((c) => c.id === live.selectedComponentId);
 
-        const shouldBeTransparent = h.baseTransparent || targetOpacity < 0.99;
-        if (h.mat.transparent !== shouldBeTransparent) {
-          h.mat.transparent = shouldBeTransparent;
-          h.mat.needsUpdate = true;
+          for (const comp of h.components) {
+            const compHidden = hiddenAll.has(comp.id) || hiddenAll.has(comp.name);
+            comp.mesh.visible = !compHidden;
+            if (compHidden) continue;
+
+            const compFocused = selectedInThisEntity
+              ? comp.id === live.selectedComponentId
+              : !hasFocus || isFocused || focusIds.includes(comp.id) || focusIds.includes(comp.name);
+
+            for (const entry of comp.mats) {
+              let targetOpacity = entry.baseOpacity;
+              if ((selectedInThisEntity || (hasFocus && live.dimOthers)) && !compFocused) {
+                targetOpacity = Math.min(entry.baseOpacity, 0.22);
+              }
+              if (
+                isCtrlTarget &&
+                (ctrl?.bind.property === "opacity" || ctrl?.bind.property === "active")
+              ) {
+                targetOpacity = 0.12 + ctrlScalar * 0.88;
+              }
+              const shouldBeTransparent = entry.baseTransparent || targetOpacity < 0.99;
+              if (entry.mat.transparent !== shouldBeTransparent) {
+                entry.mat.transparent = shouldBeTransparent;
+                entry.mat.needsUpdate = true;
+              }
+              entry.mat.opacity = targetOpacity;
+            }
+          }
+        } else {
+          for (const entry of h.mats) {
+            let targetOpacity = entry.baseOpacity;
+            if (hasFocus && !isFocused && live.dimOthers) {
+              targetOpacity = Math.min(entry.baseOpacity, 0.24);
+            }
+            if (
+              isCtrlTarget &&
+              (ctrl?.bind.property === "opacity" || ctrl?.bind.property === "active")
+            ) {
+              targetOpacity = 0.12 + ctrlScalar * 0.88;
+            }
+
+            const shouldBeTransparent = entry.baseTransparent || targetOpacity < 0.99;
+            if (entry.mat.transparent !== shouldBeTransparent) {
+              entry.mat.transparent = shouldBeTransparent;
+              entry.mat.needsUpdate = true;
+            }
+            entry.mat.opacity = targetOpacity;
+          }
         }
-        h.mat.opacity = targetOpacity;
 
         let scaleMult = isCtrlTarget && ctrl?.bind.property === "size" ? 0.55 + ctrlScalar * 1.0 : 1;
-        if (!reducedMotion && hasFocus && isFocused) {
+        if (advanceAnimations && hasFocus && isFocused) {
           scaleMult *= 1 + Math.sin(elapsed * 4.2) * 0.06;
         }
         h.holder.scale.set(
@@ -1630,7 +2401,7 @@ export function ThreeScene({
         );
       }
 
-      if (!reducedMotion) {
+      if (advanceAnimations) {
         for (const o of orbiters) o.pivot.rotation.y += o.speed * dt;
         for (const s of spinners) {
           const isCtrlTarget = Boolean(ctrl && ctrl.bind.targetId === s.id);
@@ -1686,11 +2457,97 @@ export function ThreeScene({
         }
       }
 
+      // De-overlap 3D label sprites in projected screen space
+      if (labelSprites.length > 1) {
+        for (const entry of labelSprites) {
+          entry.sprite.position.y = entry.baseY;
+        }
+        root.updateMatrixWorld(true);
+        const curW = Math.max(240, container.clientWidth);
+        const curH = Math.max(200, container.clientHeight);
+        const tmpWorld = new THREE.Vector3();
+        const projected = labelSprites.map((entry) => {
+          entry.sprite.getWorldPosition(tmpWorld);
+          const p = tmpWorld.clone().project(camera);
+          const ratio = Number(entry.sprite.userData.pillRatio ?? 0.7);
+          const boxW = Math.max(58, ratio * 150);
+          const boxH = 30;
+          return {
+            entry,
+            sx: (p.x * 0.5 + 0.5) * curW,
+            sy: (-p.y * 0.5 + 0.5) * curH,
+            ndcZ: p.z,
+            boxW,
+            boxH,
+          };
+        });
+        projected.sort((a, b) => a.sx - b.sx);
+        const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+        for (const item of projected) {
+          let sy = item.sy;
+          const halfW = item.boxW / 2 + 4;
+          const halfH = item.boxH / 2 + 2;
+          const hits = (testY: number) =>
+            placed.some(
+              (b) =>
+                item.sx - halfW < b.x2 &&
+                item.sx + halfW > b.x1 &&
+                testY - halfH < b.y2 &&
+                testY + halfH > b.y1
+            );
+          if (hits(sy)) {
+            for (let step = 1; step <= 6; step++) {
+              const upY = item.sy - step * 34;
+              if (upY >= 24 && !hits(upY)) {
+                sy = upY;
+                break;
+              }
+              const downY = item.sy + step * 34;
+              if (downY <= curH - 24 && !hits(downY)) {
+                sy = downY;
+                break;
+              }
+            }
+          }
+          placed.push({
+            x1: item.sx - halfW,
+            y1: sy - halfH,
+            x2: item.sx + halfW,
+            y2: sy + halfH,
+          });
+          if (Math.abs(sy - item.sy) > 1) {
+            const ndcY = 1 - (sy / curH) * 2;
+            const ndcX = (item.sx / curW) * 2 - 1;
+            const targetWorld = new THREE.Vector3(ndcX, ndcY, item.ndcZ).unproject(camera);
+            if (item.entry.sprite.parent) {
+              const localTarget = item.entry.sprite.parent.worldToLocal(targetWorld);
+              item.entry.sprite.position.y = localTarget.y;
+            }
+          }
+        }
+      }
+
       renderer.render(scene, camera);
     };
-    animate();
+
+    renderNowRef.current = () => applyAndRender(false);
+
+    if (reducedMotion) {
+      applyAndRender(false);
+    } else {
+      const animate = () => {
+        rafId = requestAnimationFrame(animate);
+        applyAndRender(true);
+      };
+      animate();
+    }
 
     return () => {
+      cancelled = true;
+      if (startAssetsTimer !== null) clearTimeout(startAssetsTimer);
+      renderNowRef.current = null;
+      assetAbort.abort();
+      dracoLoader?.dispose();
       cancelAnimationFrame(rafId);
       ro.disconnect();
       dom.removeEventListener("pointerdown", onDown);
@@ -1698,27 +2555,146 @@ export function ThreeScene({
       window.removeEventListener("pointerup", onUp);
       dom.removeEventListener("wheel", onWheel);
 
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
-        }
-      });
+      disposeObjectResources(scene);
       renderer.dispose();
     };
-  }, [spec, onFallback, onSelectLabel]);
+    // cameraHint is read on initial scene mount; omitting it avoids tearing down & reloading GLBs per step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spec, onFallback, onSelectLabel, reloadNonce]);
+
+  const loadingCount = assetUi.forSpec === spec ? assetUi.loadingCount : 0;
+  const progressPct = assetUi.forSpec === spec ? assetUi.progressPct : null;
+  const attributions = assetUi.forSpec === spec ? assetUi.attributions : [];
+  const failedLabels = assetUi.forSpec === spec ? assetUi.failedLabels : [];
+  const components = assetUi.forSpec === spec ? assetUi.components : [];
+  const partsOpen = assetUi.forSpec === spec ? assetUi.partsOpen : false;
 
   return (
     <div
-      ref={containerRef}
-      style={{
-        width: "100%",
-        height: "100%",
-        minHeight: "220px",
-        position: "relative",
-      }}
+      className="bks-three-shell"
       aria-label={spec ? `3D visual: ${spec.type}` : "3D interactive globe"}
-    />
+    >
+      <div ref={stageRef} className="bks-three-canvas" />
+      {(loadingCount > 0 ||
+        attributions.length > 0 ||
+        failedLabels.length > 0 ||
+        components.length > 0) && (
+        <div className="bks-model-chips">
+          {loadingCount > 0 && (
+            <span className="bks-model-chip" role="status">
+              {progressPct !== null && progressPct > 0
+                ? `Loading model... ${progressPct}%`
+                : "Loading model..."}
+            </span>
+          )}
+          {failedLabels.length > 0 && (
+            <span className="bks-model-chip" role="status">
+              <span>3D model unavailable ({failedLabels[0]})</span>
+              <button
+                type="button"
+                className="bks-parts-toggle"
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                Retry 3D
+              </button>
+            </span>
+          )}
+          {attributions.map((attr, idx) => (
+            <span key={`${attr.title}-${idx}`} className="bks-model-chip">
+              <span>
+                3D model: {attr.title} by {attr.author} ({attr.license})
+              </span>
+              {attr.sourceUrl && attr.sourceUrl.startsWith("https://") && (
+                <a href={attr.sourceUrl} target="_blank" rel="noopener noreferrer">
+                  Source
+                </a>
+              )}
+            </span>
+          ))}
+          {components.length > 0 && (
+            <div className="bks-parts-wrap">
+              <button
+                type="button"
+                className="bks-parts-toggle"
+                aria-expanded={partsOpen}
+                onClick={() =>
+                  setAssetUi((prev) =>
+                    prev.forSpec === spec ? { ...prev, partsOpen: !prev.partsOpen } : prev
+                  )
+                }
+              >
+                Parts ({components.length})
+              </button>
+              {partsOpen && (
+                <div className="bks-parts-list">
+                  {activeHiddenComponentIds.length > 0 && (
+                    <span className="bks-part-pill">
+                      <button
+                        type="button"
+                        className="bks-part-btn"
+                        onClick={() =>
+                          setAssetUi((prev) =>
+                            prev.forSpec === spec ? { ...prev, hiddenComponentIds: [] } : prev
+                          )
+                        }
+                      >
+                        Show all
+                      </button>
+                    </span>
+                  )}
+                  {components.map((comp) => {
+                    const isSelected = activeSelectedComponentId === comp.id;
+                    const isHidden = activeHiddenComponentIds.includes(comp.id);
+                    return (
+                      <span
+                        key={comp.id}
+                        className={`bks-part-pill ${
+                          isSelected ? "bks-part-pill--active" : ""
+                        } ${isHidden ? "bks-part-pill--hidden" : ""}`.trim()}
+                      >
+                        <button
+                          type="button"
+                          className="bks-part-btn"
+                          onClick={() => {
+                            setAssetUi((prev) =>
+                              prev.forSpec === spec
+                                ? {
+                                    ...prev,
+                                    selectedComponentId:
+                                      prev.selectedComponentId === comp.id ? null : comp.id,
+                                  }
+                                : prev
+                            );
+                            onSelectLabel?.(comp.name);
+                          }}
+                        >
+                          {comp.name}
+                        </button>
+                        <button
+                          type="button"
+                          className="bks-part-btn"
+                          aria-label={isHidden ? `Show ${comp.name}` : `Hide ${comp.name}`}
+                          onClick={() =>
+                            setAssetUi((prev) => {
+                              if (prev.forSpec !== spec) return prev;
+                              const nextHidden = prev.hiddenComponentIds.includes(comp.id)
+                                ? prev.hiddenComponentIds.filter((id) => id !== comp.id)
+                                : [...prev.hiddenComponentIds, comp.id];
+                              return { ...prev, hiddenComponentIds: nextHidden };
+                            })
+                          }
+                        >
+                          {isHidden ? "Show" : "Hide"}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

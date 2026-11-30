@@ -29,8 +29,13 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
         <p
           style={{
             margin: 0,
-            fontSize: "0.85rem",
-            color: "var(--sun)",
+            padding: "8px 14px",
+            borderRadius: "var(--radius-pill)",
+            border: "var(--border-ink)",
+            background: "var(--paper)",
+            fontSize: "0.9rem",
+            fontWeight: 700,
+            color: "var(--vermillion-deep)",
             textAlign: "center",
           }}
         >
@@ -41,7 +46,7 @@ export function TopicGrid({ lang, showAiNote, onSelectTopic }: TopicGridProps) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(2, 1fr)",
+          gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
           gap: "12px",
           width: "100%",
         }}

@@ -14,7 +14,7 @@ const RequestSchema = z.object({
 const OutputSchema = z.object({
   topicLabel: z.string().min(1).max(60),
   knownTopicId: z
-    .enum(["solar-system", "fractions"])
+    .enum(["solar-system", "robotics"])
     .nullable()
     .optional(),
   struggling: z.boolean(),

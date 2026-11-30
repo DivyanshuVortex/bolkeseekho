@@ -7,7 +7,7 @@
 import React from "react";
 import type { VisualSpec } from "@/lib/types";
 import { renderVisual, ThreeSceneLazy } from "@/components/visuals/registry";
-import { fractionsLesson } from "@/lib/lessons/library/fractions";
+import { roboticsLesson } from "@/lib/lessons/library/robotics";
 import { solarSystemLesson } from "@/lib/lessons/library/solarSystem";
 
 const VARIANTS: Array<{ title: string; spec: VisualSpec }> = [
@@ -20,12 +20,12 @@ const VARIANTS: Array<{ title: string; spec: VisualSpec }> = [
     spec: solarSystemLesson.steps[3]!.visual!,
   },
   {
-    title: "Showcase 2 — Fractions (Step 3 = 1/4)",
-    spec: fractionsLesson.steps[2]!.visual!,
+    title: "Showcase 2 — Robotics (Local 3D Robot + 2D)",
+    spec: roboticsLesson.baseVisual!,
   },
   {
-    title: "Showcase 2 — Fractions Reteach (Number Line)",
-    spec: fractionsLesson.reteach![1].visual,
+    title: "Showcase 2 — Robotics Reteach (Flow)",
+    spec: roboticsLesson.reteach![0].visual,
   },
   {
     title: "Generic AI Blueprint — Electric Circuit",

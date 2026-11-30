@@ -24,15 +24,13 @@ import { checkSafety } from "@/lib/nlu/safety";
 // ---------------------------------------------------------------------------
 
 const TOPIC_TABLE: Array<[string, string]> = [
-  // fractions (8)
-  ["Mujhe fractions samajh nahi aa rahe", "fractions"],
-  ["फ्रैक्शन समझ नहीं आता", "fractions"],
-  ["Frakshan batao", "fractions"],
-  ["farakshan kya hota hai", "fractions"],
-  ["frekshan samjhao", "fractions"],
-  ["bhinn ke sawal batao", "fractions"],
-  ["What is numerator and denominator?", "fractions"],
-  ["pizza ke tukde kaise karte hain", "fractions"],
+  // robotics (6)
+  ["Mujhe robotics samajh nahi aa raha", "robotics"],
+  ["रोबोट कैसे काम करता है", "robotics"],
+  ["robot kaise kaam karta hai", "robotics"],
+  ["robots ke baare mein samjhao", "robotics"],
+  ["sensors and actuators kya hote hain", "robotics"],
+  ["How do robots work?", "robotics"],
   // solar-system (5)
   ["Solar system kaise kaam karta hai?", "solar-system"],
   ["सौरमंडल के बारे में बताओ", "solar-system"],
@@ -94,10 +92,10 @@ describe("Showcase topic matching & open-ended topic routing", () => {
   it("picks the best match across 3 recognition alternatives", () => {
     const res = matchTopicAcrossAlternatives([
       { transcript: "mujhe reaction samajh nahi", confidence: 0.4 },
-      { transcript: "mujhe fraction samajh nahi", confidence: 0.3 },
+      { transcript: "mujhe robotics samajh nahi", confidence: 0.3 },
       { transcript: "mujhe fiction samajh nahi", confidence: 0.2 },
     ]);
-    expect(res.match?.topicId).toBe("fractions");
+    expect(res.match?.topicId).toBe("robotics");
     expect(isStrongTopicMatch(res.match)).toBe(true);
   });
 });

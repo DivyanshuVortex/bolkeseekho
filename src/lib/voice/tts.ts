@@ -19,12 +19,38 @@ import { pickVoice } from "@/lib/voice/support";
 /** Whether the first user tap (or successful autoplay) has unlocked audio. */
 let _userGestureReceived = false;
 let _ttsMode: "voice" | "captions-only" = "captions-only";
+let _muted = false;
 let _lang: Lang = "hi";
 let _cancelled = false;
 let _lastCancelMs = 0;
+let _cancelSleep: (() => void) | null = null;
+let _voicesListenerAttached = false;
+
+function sleepCancelable(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      if (_cancelSleep === finish) _cancelSleep = null;
+      resolve();
+    };
+    _cancelSleep = finish;
+    const timer = setTimeout(finish, ms);
+  });
+}
 
 export function setTtsMode(mode: "voice" | "captions-only"): void {
   _ttsMode = mode;
+}
+
+export function setTtsMuted(muted: boolean): void {
+  _muted = muted;
+  if (muted) {
+    cancel();
+  }
+}
+
+export function isTtsMuted(): boolean {
+  return _muted;
 }
 
 export function setTtsLang(lang: Lang): void {
@@ -47,7 +73,27 @@ export function notifyUserGesture(): void {
  */
 export function splitSentences(text: string): string[] {
   const parts = text.split(/(?<=[।.?!])\s+/);
-  return parts.map((p) => p.trim()).filter((p) => p.length > 0);
+  const chunks: string[] = [];
+  for (const raw of parts) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.length <= 160) {
+      chunks.push(trimmed);
+      continue;
+    }
+    const subParts = trimmed.split(/(?<=[,;:])\s+/);
+    let buf = "";
+    for (const sub of subParts) {
+      if (buf && buf.length + sub.length + 1 > 160) {
+        chunks.push(buf.trim());
+        buf = sub;
+      } else {
+        buf = buf ? `${buf} ${sub}` : sub;
+      }
+    }
+    if (buf.trim()) chunks.push(buf.trim());
+  }
+  return chunks;
 }
 
 /** Estimated TTS duration in ms (used for watchdog). */
@@ -58,6 +104,16 @@ function estimateDuration(text: string): number {
 /** Pick the voice for the current language from the browser's voice list. */
 function getVoice(): SpeechSynthesisVoice | undefined {
   if (typeof speechSynthesis === "undefined") return undefined;
+  if (!_voicesListenerAttached) {
+    _voicesListenerAttached = true;
+    try {
+      speechSynthesis.addEventListener("voiceschanged", () => {
+        speechSynthesis.getVoices();
+      });
+    } catch {
+      // ignore
+    }
+  }
   const voices = speechSynthesis.getVoices();
   return pickVoice(voices, _lang);
 }
@@ -65,6 +121,10 @@ function getVoice(): SpeechSynthesisVoice | undefined {
 // ---------------------------------------------------------------------------
 // Core speak
 // ---------------------------------------------------------------------------
+
+function isFirefoxBrowser(): boolean {
+  return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
+}
 
 /** Speak a single utterance chunk. Returns a promise that resolves on end/cancel. */
 function speakChunk(
@@ -77,6 +137,8 @@ function speakChunk(
       resolve();
       return;
     }
+
+    const firefox = isFirefoxBrowser();
 
     const startSpeech = () => {
       if (_cancelled) {
@@ -94,20 +156,29 @@ function speakChunk(
         if (voice) utter.voice = voice;
       }
 
-      const cleanup = () => clearTimeout(watchdog);
+      let started = false;
+      const cleanup = () => {
+        clearTimeout(startWatchdog);
+        clearTimeout(watchdog);
+      };
+
+      utter.onstart = () => {
+        started = true;
+        clearTimeout(startWatchdog);
+      };
 
       utter.onend = () => {
         cleanup();
         resolve();
       };
 
-      // Chrome fires 'interrupted' when we cancel mid-speech — treat as resolved.
+      // Chrome/Firefox fires 'interrupted' or 'canceled' when we cancel mid-speech — treat as resolved.
       utter.onerror = (e) => {
         cleanup();
         if (e.error === "interrupted" || e.error === "canceled") {
           resolve();
         } else if (usePickedVoice) {
-          // On Linux Chrome, some picked cloud/dispatcher voices fail; retry once with default voice.
+          // On Linux browsers, some picked cloud/dispatcher voices fail; retry once with default voice.
           speakChunk(text, rate, false).then(resolve, reject);
         } else {
           reject(new Error(`TTS error: ${e.error}`));
@@ -115,8 +186,22 @@ function speakChunk(
       };
 
       const estimated = estimateDuration(text);
+      // If speech-dispatcher/Firefox never starts speaking within 1.8s, don't hang for the full duration.
+      const startWatchdog = setTimeout(() => {
+        if (!started && !_cancelled) {
+          cleanup();
+          if (typeof speechSynthesis !== "undefined" && (speechSynthesis.speaking || speechSynthesis.pending)) {
+            _lastCancelMs = Date.now();
+            speechSynthesis.cancel();
+          }
+          resolve();
+        }
+      }, 1800);
+
       const watchdog = setTimeout(() => {
-        if (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking) {
+        cleanup();
+        if (typeof speechSynthesis !== "undefined" && (speechSynthesis.speaking || speechSynthesis.pending)) {
+          _lastCancelMs = Date.now();
           speechSynthesis.cancel();
         }
         resolve();
@@ -125,11 +210,12 @@ function speakChunk(
       speechSynthesis.speak(utter);
     };
 
-    // Chrome/speech-dispatcher bug: calling speak() in the same tick right after cancel()
-    // frequently swallows or cancels the new utterance. Wait 70ms if we just cancelled.
+    // Chrome/Firefox speech-dispatcher bug: calling speak() right after cancel()
+    // frequently swallows or stalls the new utterance. Wait 70ms (120ms on Firefox).
+    const settleMs = firefox ? 120 : 70;
     const sinceCancel = Date.now() - _lastCancelMs;
-    if (sinceCancel < 70) {
-      setTimeout(startSpeech, 70 - sinceCancel);
+    if (sinceCancel < settleMs) {
+      setTimeout(startSpeech, settleMs - sinceCancel);
     } else {
       startSpeech();
     }
@@ -163,11 +249,11 @@ export async function speak(
   const rate = opts.rate ?? TTS_RATE;
   const chunks = splitSentences(text);
 
-  if (_ttsMode === "captions-only" || (!_userGestureReceived && !opts.force)) {
+  if (_muted || _ttsMode === "captions-only" || (!_userGestureReceived && !opts.force)) {
     if (chunks.length <= 1) {
       if (chunks[0]) opts.onChunkStart?.(0, chunks[0]);
       const ms = Math.max(CAPTIONS_MIN_MS, text.length * CAPTIONS_MS_PER_CHAR);
-      await new Promise<void>((r) => setTimeout(r, ms));
+      await sleepCancelable(ms);
       return;
     }
     const perChunkMin = Math.max(900, Math.floor(CAPTIONS_MIN_MS / chunks.length));
@@ -176,7 +262,7 @@ export async function speak(
       const chunk = chunks[i]!;
       opts.onChunkStart?.(i, chunk);
       const ms = Math.max(perChunkMin, chunk.length * CAPTIONS_MS_PER_CHAR);
-      await new Promise<void>((r) => setTimeout(r, ms));
+      await sleepCancelable(ms);
     }
     return;
   }
@@ -197,12 +283,16 @@ export async function speak(
  */
 export function cancel(): void {
   _cancelled = true;
-  if (
-    typeof speechSynthesis !== "undefined" &&
-    (speechSynthesis.speaking || speechSynthesis.pending)
-  ) {
-    _lastCancelMs = Date.now();
-    speechSynthesis.cancel();
+  if (_cancelSleep) {
+    const done = _cancelSleep;
+    _cancelSleep = null;
+    done();
+  }
+  if (typeof speechSynthesis !== "undefined") {
+    if (speechSynthesis.speaking || speechSynthesis.pending) {
+      _lastCancelMs = Date.now();
+      speechSynthesis.cancel();
+    }
   }
 }
 
@@ -211,7 +301,7 @@ export function cancel(): void {
  * If no TTS event fires within 400 ms, return false (autoplay blocked).
  */
 export async function tryAutoplay(text: string): Promise<boolean> {
-  if (_ttsMode === "captions-only") return false;
+  if (_muted || _ttsMode === "captions-only") return false;
 
   return new Promise<boolean>((resolve) => {
     const utter = new SpeechSynthesisUtterance(text.slice(0, 30));

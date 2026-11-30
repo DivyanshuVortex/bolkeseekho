@@ -34,3 +34,4 @@ export function Doodle({ className = "" }: DoodleProps) {
     </svg>
   );
 }
+

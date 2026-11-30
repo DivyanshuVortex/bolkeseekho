@@ -97,53 +97,7 @@ const QA_RULES: QaRule[] = [
     },
   },
 
-  // --- 2. FRACTIONS SHOWCASE ---
-  {
-    topicId: "fractions",
-    patterns: [
-      /\b(big|bigger|small|smaller|greater|less|bada|chhota|compare|1\/2|1\/4)\b/i,
-      /बड़ा|छोटा/,
-    ],
-    answer: {
-      hi: "एक ही पिज़्ज़ा को जितने ज़्यादा टुकड़ों में काटोगे, हर टुकड़ा उतना छोटा होगा! इसलिए 1/2 बड़ा है और 1/4 उससे छोटा।",
-      roman:
-        "Ek hi pizza ko jitne zyada tukdon mein kaatoge, har tukda utna chhota hoga! Isliye 1/2 bada hai aur 1/4 usse chhota.",
-      en: "The more slices you cut one pizza into, the smaller each slice gets! That is why 1/2 is bigger than 1/4.",
-    },
-    visual: {
-      type: "diagram2d",
-      theme: "warm",
-      title: "1/2 is Bigger Than 1/4",
-      elements: [
-        { kind: "wedge", cx: 300, cy: 280, r: 120, startDeg: 0, endDeg: 180, fill: "#f59e0b", stroke: "#fef3c7", strokeWidth: 3, label: "1/2" },
-        { kind: "wedge", cx: 300, cy: 280, r: 120, startDeg: 180, endDeg: 360, fill: "#1e293b", stroke: "#475569", strokeWidth: 2 },
-        { kind: "wedge", cx: 660, cy: 280, r: 120, startDeg: 0, endDeg: 90, fill: "#38bdf8", stroke: "#e0f2fe", strokeWidth: 3, label: "1/4" },
-        { kind: "wedge", cx: 660, cy: 280, r: 120, startDeg: 90, endDeg: 360, fill: "#1e293b", stroke: "#475569", strokeWidth: 2 },
-      ],
-    },
-  },
-  {
-    topicId: "fractions",
-    patterns: [/\b(zero|0|shunya|denominator)\b/i, /शून्य|जीरो/],
-    answer: {
-      hi: "Denominator कभी 0 नहीं हो सकता, क्योंकि तुम किसी पिज़्ज़ा को 0 बराबर टुकड़ों में नहीं बाँट सकते!",
-      roman:
-        "Denominator kabhi 0 nahi ho sakta, kyunki kisi whole cheez ko 0 barabar tukdon mein divide karna impossible hai!",
-      en: "The denominator can never be 0 because you cannot split one whole pizza into zero equal pieces!",
-    },
-  },
-  {
-    topicId: "fractions",
-    patterns: [/\b(equivalent|4\/4|2\/8|equal|barabar|whole)\b/i, /बराबर/],
-    answer: {
-      hi: "1/4 और 2/8 बराबर (equivalent) हैं, और जब numerator व denominator एक जैसे हों (जैसे 4/4) तो वह पूरा 1 whole बन जाता है!",
-      roman:
-        "1/4 aur 2/8 equivalent fractions hain kyunki dono same hissa dikhate hain, aur 4/4 milkar poora 1 whole ban jaata hai!",
-      en: "1/4 and 2/8 are equivalent fractions showing the exact same portion, and when top equals bottom (like 4/4), you have 1 complete whole!",
-    },
-  },
-
-  // --- 3. PHOTOSYNTHESIS ---
+  // --- 2. PHOTOSYNTHESIS SHOWCASE ---
   {
     topicId: "photosynthesis",
     topicAliases: [/photosynthesis|प्रकाश\s*संश्लेषण|plant\s*food/i],

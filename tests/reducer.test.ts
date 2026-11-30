@@ -38,15 +38,15 @@ describe("Voice Machine — Golden Path", () => {
     // 2. Child clearly states topic -> goes straight into teaching without redundant Yes/No confirmation!
     s = voiceReducer(s, {
       type: "TRANSCRIPT",
-      transcript: "Mujhe fractions samajh nahi aa rahe",
+      transcript: "Mujhe robotics samajh nahi aa raha",
       confidence: 0.9,
     });
     expect(s.phase).toBe("LESSON_STEP");
     expect(s.context.stepIndex).toBe(0);
-    expect(s.context.lesson?.id).toBe("fractions-v1");
+    expect(s.context.lesson?.id).toBe("robotics-v1");
 
-    // 4. Advance to step 1, test 'ruko' (PAUSED) then 'aage' (step 2)
-    s = voiceReducer(s, { type: "SPEECH_END" });
+    // 4. Advance to step 1 (step 0 has quickCheck -> COMMAND_WINDOW -> SILENCE), test 'ruko' (PAUSED) then 'aage' (step 2)
+    s = runEvents(s, [{ type: "SPEECH_END" }, { type: "SILENCE" }]);
     expect(s.context.stepIndex).toBe(1);
 
     s = voiceReducer(s, { type: "COMMAND", command: "stop" });
@@ -56,11 +56,11 @@ describe("Voice Machine — Golden Path", () => {
     expect(s.phase).toBe("LESSON_STEP");
     expect(s.context.stepIndex).toBe(2);
 
-    // 5. Finish remaining steps (2 -> 3 -> 4 -> FEEDBACK_CORRECT -> LISTEN_CHOICE, skipping quiz)
+    // 5. Finish remaining steps (2 -> 3 has quickCheck -> COMMAND_WINDOW -> SILENCE -> FEEDBACK_CORRECT -> LISTEN_CHOICE)
     s = runEvents(s, [
       { type: "SPEECH_END" }, // step 3
-      { type: "SPEECH_END" }, // step 4
-      { type: "SPEECH_END" }, // FEEDBACK_CORRECT (lesson complete)
+      { type: "SPEECH_END" }, // COMMAND_WINDOW on step 3 (quickCheck)
+      { type: "SILENCE" }, // FEEDBACK_CORRECT (lesson complete)
     ]);
     expect(s.phase).toBe("FEEDBACK_CORRECT");
 
@@ -68,7 +68,7 @@ describe("Voice Machine — Golden Path", () => {
     expect(s.phase).toBe("LISTEN_CHOICE");
 
     // 6. Asking a cross-question at LISTEN_CHOICE routes to ASK_FETCHING
-    const asked = voiceReducer(s, { type: "TRANSCRIPT", transcript: "1/2 ya 1/4 mein kaun bada hai?" });
+    const asked = voiceReducer(s, { type: "TRANSCRIPT", transcript: "robot ke sensors kya karte hain?" });
     expect(asked.phase).toBe("ASK_FETCHING");
 
     // 7. Repeat command restarts step 0
@@ -88,9 +88,9 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     });
     expect(s.phase).toBe("UNSUPPORTED");
 
-    s = voiceReducer(s, { type: "TEXT_SUBMIT", text: "fractions batao" });
+    s = voiceReducer(s, { type: "TEXT_SUBMIT", text: "robotics batao" });
     expect(s.phase).toBe("LESSON_STEP");
-    expect(s.context.lesson?.id).toBe("fractions-v1");
+    expect(s.context.lesson?.id).toBe("robotics-v1");
   });
 
   it("handles 2 silences/not-heards with locale flip, then opens TOPIC_GRID", () => {
@@ -124,7 +124,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     // Low confidence + strong topic match -> asks CONFIRM_SPEAK to double-check
     const strong = voiceReducer(s0, {
       type: "TRANSCRIPT",
-      transcript: "fractions batao",
+      transcript: "robotics batao",
       confidence: 0.2,
     });
     expect(strong.phase).toBe("CONFIRM_SPEAK");
@@ -133,7 +133,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   it("handles confirm no with a different topic directly, and 3 nos to TOPIC_GRID", () => {
     let s = bootToListenTopic("hinglish");
     s = runEvents(s, [
-      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
+      { type: "TRANSCRIPT", transcript: "robotics", confidence: 0.45 },
       { type: "SPEECH_END" },
     ]);
     expect(s.phase).toBe("LISTEN_CONFIRM");
@@ -150,11 +150,11 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     s = runEvents(s, [
       { type: "TRANSCRIPT", transcript: "nahi" }, // no #1 -> CONFIRM_NO_SPEAK
       { type: "SPEECH_END" }, // LISTEN_TOPIC
-      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
+      { type: "TRANSCRIPT", transcript: "robotics", confidence: 0.45 },
       { type: "SPEECH_END" }, // LISTEN_CONFIRM
       { type: "TRANSCRIPT", transcript: "nahi" }, // no #2 -> CONFIRM_NO_SPEAK
       { type: "SPEECH_END" }, // LISTEN_TOPIC
-      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
+      { type: "TRANSCRIPT", transcript: "robotics", confidence: 0.45 },
       { type: "SPEECH_END" }, // LISTEN_CONFIRM
       { type: "TRANSCRIPT", transcript: "nahi" }, // no #3 -> TOPIC_GRID
     ]);
@@ -164,7 +164,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   it("handles unclear confirm by asking 'haan ya nahi?' once then TOPIC_GRID", () => {
     let s = bootToListenTopic("hinglish");
     s = runEvents(s, [
-      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
+      { type: "TRANSCRIPT", transcript: "robotics", confidence: 0.45 },
       { type: "SPEECH_END" },
       { type: "SILENCE" },
     ]);
@@ -203,7 +203,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     const s0 = bootToListenTopic("hi");
     const s1 = voiceReducer(s0, {
       type: "TRANSCRIPT",
-      transcript: "Explain fractions please",
+      transcript: "Explain robotics please",
       confidence: 0.9,
     });
     expect(s1.context.activeLang).toBe("en");
@@ -212,14 +212,15 @@ describe("Voice Machine — Failure & Edge Paths", () => {
 
   it("supports CHOICE_NEW_TOPIC and repeat after finishing a lesson", () => {
     const s = runEvents(bootToListenTopic("hinglish"), [
-      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "TRANSCRIPT", transcript: "robotics" },
       { type: "SPEECH_END" },
       { type: "TRANSCRIPT", transcript: "haan" },
-      { type: "SPEECH_END" }, // step 1
+      { type: "SPEECH_END" }, // COMMAND_WINDOW on step 0 (quickCheck)
+      { type: "SILENCE" }, // step 1
       { type: "SPEECH_END" }, // step 2
       { type: "SPEECH_END" }, // step 3
-      { type: "SPEECH_END" }, // step 4
-      { type: "SPEECH_END" }, // FEEDBACK_CORRECT
+      { type: "SPEECH_END" }, // COMMAND_WINDOW on step 3 (quickCheck)
+      { type: "SILENCE" }, // FEEDBACK_CORRECT
       { type: "SPEECH_END" }, // LISTEN_CHOICE
     ]);
     expect(s.phase).toBe("LISTEN_CHOICE");
@@ -232,7 +233,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     let s = bootToListenTopic("hinglish");
     s = runEvents(s, [
       { type: "DEBUG_TOGGLE_INTERRUPT" },
-      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "TRANSCRIPT", transcript: "robotics" },
     ]);
     expect(s.context.interruptMode).toBe("command-window");
     expect(s.phase).toBe("LESSON_STEP");
@@ -334,7 +335,6 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   });
 
   it("supports QUICK_CHECK_ANSWER, HIGHLIGHT_PARTS/CAPTION_UPDATE without seq bump, progressive slowerModeRate, and topicHistory+avoid", () => {
-    let s = bootToListenTopic("en");
     const customLesson = {
       id: "custom-water",
       topicId: "water-cycle",
@@ -428,14 +428,72 @@ describe("Voice Machine — Failure & Edge Paths", () => {
       { type: "SPEECH_END" }, // LISTEN_CHOICE
       { type: "TRANSCRIPT", transcript: "new topic" }, // GREETING
       { type: "SPEECH_END" }, // LISTEN_TOPIC
-      { type: "TEXT_SUBMIT", text: "photosynthesis" },
+      { type: "TEXT_SUBMIT", text: "electricity" },
       {
         type: "UNDERSTAND_OK",
-        result: { topicLabel: "Photosynthesis", struggling: false, onTopic: true, safe: true },
+        result: { topicLabel: "Electricity", struggling: false, onTopic: true, safe: true },
       },
     ]);
     expect(aiState.phase).toBe("BUILD");
     const fetchEff = aiState.effects.find((e) => e.type === "FETCH_LESSON");
     expect(fetchEff && fetchEff.type === "FETCH_LESSON" ? fetchEff.avoid : []).toContain("Water Cycle");
+  });
+
+  it("drops stale requestId responses, switches topics mid-lesson, and uses honest no-3D fallback on mismatch/fail", () => {
+    let s = voiceReducer(createInitialState(), {
+      type: "BOOT_COMPLETE",
+      capabilities: CAPS_OK,
+      savedLang: "en",
+      aiEnabled: true,
+    });
+    s = runEvents(s, [
+      { type: "MIC_TAP" },
+      { type: "SPEECH_END" },
+      { type: "TEXT_SUBMIT", text: "solar system" },
+    ]);
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.lesson?.topicId).toBe("solar-system");
+
+    // 1. Explicit topic-switch utterance during active LESSON_STEP must switch topics, NOT submitAsk on Solar System
+    s = voiceReducer(s, {
+      type: "TRANSCRIPT",
+      transcript: "I want to learn extraction of metal",
+    });
+    expect(s.phase).toBe("LISTEN_TOPIC");
+    const understandEff = s.effects.find((e) => e.type === "FETCH_UNDERSTAND");
+    expect(understandEff).toBeDefined();
+    const firstReqId = understandEff && understandEff.type === "FETCH_UNDERSTAND" ? understandEff.requestId : -1;
+
+    // 2. Stale UNDERSTAND_OK from an old requestId must be ignored
+    const stale = voiceReducer(s, {
+      type: "UNDERSTAND_OK",
+      requestId: firstReqId - 1,
+      result: { topicLabel: "Old Topic", struggling: false, onTopic: true, safe: true },
+    });
+    expect(stale).toBe(s);
+
+    // 3. Valid UNDERSTAND_OK enters BUILD for extraction of metal
+    s = voiceReducer(s, {
+      type: "UNDERSTAND_OK",
+      requestId: firstReqId,
+      result: { topicLabel: "Extraction of Metal", struggling: false, onTopic: true, safe: true },
+    });
+    expect(s.phase).toBe("BUILD");
+    const lessonEff = s.effects.find((e) => e.type === "FETCH_LESSON");
+    const lessonReqId = lessonEff && lessonEff.type === "FETCH_LESSON" ? lessonEff.requestId : -1;
+
+    // 4. Mismatched Solar System lesson returned for Extraction of Metal must trigger honest fallback (never show Solar System!)
+    const solarLesson = voiceReducer(bootToListenTopic("en"), {
+      type: "TEXT_SUBMIT",
+      text: "solar system",
+    }).context.lesson!;
+    const afterMismatch = voiceReducer(s, {
+      type: "LESSON_OK",
+      requestId: lessonReqId,
+      lesson: solarLesson,
+    });
+    expect(afterMismatch.phase).toBe("TOPIC_GRID");
+    expect(afterMismatch.context.lesson).toBeUndefined();
+    expect(afterMismatch.context.conceptFallback?.topicLabel).toBe("Extraction of Metal");
   });
 });

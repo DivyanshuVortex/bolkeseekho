@@ -94,10 +94,14 @@ export interface MachineContext {
   capabilities: Capabilities;
   aiEnabled: boolean;
   forceOffline: boolean;
+  activeRequestId: number;
   candidateTopic?: {
     topicId?: string;
     label: string;
     struggling: boolean;
+  };
+  conceptFallback?: {
+    topicLabel: string;
   };
   topic?: TopicMeta;
   lesson?: Lesson;
@@ -179,19 +183,20 @@ export type MachineEvent =
   | { type: "CHOICE_HARDER" }
   | { type: "CHOICE_NEW_TOPIC" }
   | { type: "GO_SLOWER" }
+  | { type: "CANCEL_BUILD" }
   | { type: "RETRY_MIC" }
   | { type: "NO_MIC"; error?: string }
   | { type: "NETWORK_ERROR"; error?: string }
-  | { type: "UNDERSTAND_OK"; result: UnderstandResponse }
-  | { type: "UNDERSTAND_FAIL" }
-  | { type: "LESSON_OK"; lesson: Lesson }
-  | { type: "LESSON_FAIL" }
-  | { type: "JUDGE_OK"; result: JudgeResponse }
-  | { type: "JUDGE_FAIL" }
+  | { type: "UNDERSTAND_OK"; result: UnderstandResponse; requestId?: number }
+  | { type: "UNDERSTAND_FAIL"; requestId?: number }
+  | { type: "LESSON_OK"; lesson: Lesson; requestId?: number }
+  | { type: "LESSON_FAIL"; requestId?: number }
+  | { type: "JUDGE_OK"; result: JudgeResponse; requestId?: number }
+  | { type: "JUDGE_FAIL"; requestId?: number }
   | { type: "START_ASK" }
   | { type: "ASK_SUBMIT"; question: string }
-  | { type: "ASK_OK"; answer: Line; visual?: VisualSpec }
-  | { type: "ASK_FAIL" }
+  | { type: "ASK_OK"; answer: Line; visual?: VisualSpec; requestId?: number }
+  | { type: "ASK_FAIL"; requestId?: number }
   | { type: "CLOSE_ASK" }
   | { type: "BARGE_IN"; transcript: string }
   | { type: "BARGE_IN_ERROR" }
@@ -223,6 +228,7 @@ export function createInitialState(): MachineState {
       capabilities: DEFAULT_CAPABILITIES,
       aiEnabled: false,
       forceOffline: false,
+      activeRequestId: 0,
       qaHistory: [],
       stepIndex: 0,
       listenFails: 0,
@@ -355,6 +361,78 @@ function isSpeakingPhase(phase: MachinePhase): boolean {
   );
 }
 
+/** Detect explicit topic-switch phrasing even when a lesson is active. */
+function isExplicitTopicSwitchUtterance(text: string): boolean {
+  const lower = text.trim().toLowerCase();
+  if (!lower) return false;
+  return (
+    /\b(i want to learn|want to learn|teach me|learn about|explain topic|new topic|switch to|seekhna hai|sikhna hai|padhna hai|sikhao|naya topic)\b/.test(
+      lower
+    ) || /सीखना|पढ़ना|सिखाओ|नया विषय|नया टॉपिक/.test(text)
+  );
+}
+
+/** Verify an AI-returned lesson actually corresponds to the requested topic. */
+function candidateMatchesLesson(
+  candidate: MachineContext["candidateTopic"],
+  lesson: Lesson
+): boolean {
+  if (!candidate) return true;
+  if (candidate.topicId) {
+    return lesson.topicId === candidate.topicId;
+  }
+  const stopWords = new Set([
+    "the",
+    "and",
+    "for",
+    "with",
+    "about",
+    "into",
+    "from",
+    "learn",
+    "want",
+    "teach",
+    "what",
+    "how",
+    "why",
+    "topic",
+    "lesson",
+    "mein",
+    "aur",
+    "hai",
+    "kya",
+  ]);
+  const candWords = candidate.label
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\s-]/g, " ")
+    .split(/[\s-]+/)
+    .filter((w) => w.length >= 3 && !stopWords.has(w));
+  if (candWords.length === 0) return true;
+
+  // Never allow a custom unknown topic to silently swap to a hardcoded showcase topic
+  if (lesson.topicId === "solar-system" && !candWords.some((w) => /^(sol|sun|plan|saur)/.test(w))) {
+    return false;
+  }
+  if (lesson.topicId === "robotics" && !candWords.some((w) => /^(robo|sens|actu|moto)/.test(w))) {
+    return false;
+  }
+
+  const hay = [
+    lesson.topicId,
+    lesson.title.en ?? "",
+    lesson.title.roman ?? "",
+    lesson.title.hi ?? "",
+    lesson.steps[0]?.say.en ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  return candWords.some((w) => {
+    const stem = w.length >= 5 ? w.slice(0, 5) : w;
+    return hay.includes(w) || hay.includes(stem);
+  });
+}
+
 /** Detect if an utterance looks like a cross-question / follow-up doubt. */
 function isCrossQuestionUtterance(text: string): boolean {
   const lower = text.toLowerCase();
@@ -385,10 +463,13 @@ function submitAsk(state: MachineState, question: string): MachineState {
       ? "LESSON_STEP"
       : state.phase);
 
+  const nextRequestId = ctx.activeRequestId + 1;
+
   return next(
     state,
     "ASK_FETCHING",
     {
+      activeRequestId: nextRequestId,
       activeLang: lang,
       lastTranscript: question,
       interimTranscript: "",
@@ -399,6 +480,7 @@ function submitAsk(state: MachineState, question: string): MachineState {
       { type: "CANCEL_ALL" },
       {
         type: "FETCH_ASK",
+        requestId: nextRequestId,
         topicId: ctx.topic?.id ?? ctx.lesson?.topicId,
         topicLabel,
         question,
@@ -544,6 +626,27 @@ function enterConfirmSpeak(
   );
 }
 
+function enterNo3dFallback(state: MachineState, topicLabel: string): MachineState {
+  const lang = state.context.activeLang;
+  const pack = getPack(lang);
+  const body = fmt(pack.ui.no3dModelBody, { topic: topicLabel });
+  return next(
+    state,
+    "TOPIC_GRID",
+    {
+      lesson: undefined,
+      topic: undefined,
+      customVisual: undefined,
+      qaHistory: [],
+      returnPhaseAfterAsk: undefined,
+      conceptFallback: { topicLabel },
+      caption: body,
+      showAiKeyNote: !state.context.aiEnabled,
+    },
+    [{ type: "CANCEL_ALL" }]
+  );
+}
+
 function enterBuild(
   state: MachineState,
   topicId: string | undefined,
@@ -552,11 +655,23 @@ function enterBuild(
   const lang = state.context.activeLang;
   const topicMeta = topicId ? getTopicById(topicId) : undefined;
   const libLesson = topicId ? getLessonByTopicId(topicId) : undefined;
+  const nextRequestId = state.context.activeRequestId + 1;
 
   // Library lesson is instant (spec §7)
   if (libLesson) {
     return startLesson(
-      next(state, "BUILD", { topic: topicMeta }, []),
+      next(
+        state,
+        "BUILD",
+        {
+          activeRequestId: nextRequestId,
+          topic: topicMeta,
+          conceptFallback: undefined,
+          customVisual: undefined,
+          qaHistory: [],
+        },
+        []
+      ),
       libLesson
     );
   }
@@ -568,7 +683,12 @@ function enterBuild(
       state,
       "BUILD",
       {
+        activeRequestId: nextRequestId,
         topic: topicMeta,
+        lesson: undefined,
+        customVisual: undefined,
+        conceptFallback: undefined,
+        qaHistory: [],
         caption: showLine(pack.buildingLesson, lang),
       },
       [
@@ -576,6 +696,7 @@ function enterBuild(
         speakEffect(pack.buildingLesson, lang, state.context.slowerModeRate),
         {
           type: "FETCH_LESSON",
+          requestId: nextRequestId,
           topicId,
           topicLabel: label,
           lang,
@@ -585,14 +706,17 @@ function enterBuild(
     );
   }
 
-  // Offline mode and topic has no built-in lesson yet -> TopicGrid with AI-off note
-  return enterTopicGrid(state, true);
+  // Offline mode and topic has no built-in lesson yet -> honest plain concept fallback
+  return enterNo3dFallback(state, label);
 }
 
 function startLesson(state: MachineState, lesson: Lesson): MachineState {
   const step0 = lesson.steps[0];
   if (!step0) {
-    return enterTopicGrid(state, false);
+    return enterNo3dFallback(
+      state,
+      state.context.candidateTopic?.label ?? showLine(lesson.title, state.context.activeLang)
+    );
   }
   const lang = state.context.activeLang;
   const initialHighlight =
@@ -602,6 +726,10 @@ function startLesson(state: MachineState, lesson: Lesson): MachineState {
     "LESSON_STEP",
     {
       lesson,
+      customVisual: undefined,
+      conceptFallback: undefined,
+      qaHistory: [],
+      returnPhaseAfterAsk: undefined,
       stepIndex: 0,
       reteachCount: 0,
       reteachLineIndex: 0,
@@ -820,13 +948,15 @@ function evaluateAnswer(state: MachineState, utterance: string): MachineState {
 
   // Unknown locally: in AI mode, ask /api/judge; offline, gently re-teach
   if (activeAi(state.context)) {
+    const nextRequestId = state.context.activeRequestId + 1;
     return next(
       state,
       state.phase,
-      {},
+      { activeRequestId: nextRequestId },
       [
         {
           type: "FETCH_JUDGE",
+          requestId: nextRequestId,
           lessonId: state.context.lesson.id,
           question: q,
           utterance,
@@ -902,7 +1032,7 @@ function handleTopicUtterance(
   const updatedState = next(
     state,
     state.phase,
-    { activeLang: lang, lastTranscript: transcript },
+    { activeLang: lang, lastTranscript: transcript, conceptFallback: undefined },
     []
   );
 
@@ -924,11 +1054,22 @@ function handleTopicUtterance(
 
   // 4. Heard, no library topic match
   if (activeAi(updatedState.context)) {
+    const nextRequestId = updatedState.context.activeRequestId + 1;
     return next(
       updatedState,
       "LISTEN_TOPIC",
-      {},
-      [{ type: "FETCH_UNDERSTAND", utterance: transcript, lang }]
+      {
+        activeRequestId: nextRequestId,
+        candidateTopic: {
+          topicId: undefined,
+          label: extractTopicLabel(transcript) || transcript.trim().slice(0, 60),
+          struggling: isStruggling(transcript),
+        },
+      },
+      [
+        { type: "CANCEL_ALL" },
+        { type: "FETCH_UNDERSTAND", utterance: transcript, lang, requestId: nextRequestId },
+      ]
     );
   }
 
@@ -968,6 +1109,22 @@ export function voiceReducer(
   event: MachineEvent
 ): MachineState {
   const { phase, context: ctx } = state;
+
+  // --- Stale async response guard ---
+  if (
+    (event.type === "UNDERSTAND_OK" ||
+      event.type === "UNDERSTAND_FAIL" ||
+      event.type === "LESSON_OK" ||
+      event.type === "LESSON_FAIL" ||
+      event.type === "JUDGE_OK" ||
+      event.type === "JUDGE_FAIL" ||
+      event.type === "ASK_OK" ||
+      event.type === "ASK_FAIL") &&
+    event.requestId !== undefined &&
+    event.requestId !== ctx.activeRequestId
+  ) {
+    return state;
+  }
 
   // --- Global events ---
 
@@ -1037,8 +1194,10 @@ export function voiceReducer(
       state,
       "READY",
       {
+        activeRequestId: ctx.activeRequestId + 1,
         activeLang: ctx.lang,
         candidateTopic: undefined,
+        conceptFallback: undefined,
         topic: undefined,
         lesson: undefined,
         customVisual: undefined,
@@ -1218,14 +1377,29 @@ export function voiceReducer(
       );
     }
     if (phase === "ASK_SPEAK") {
+      if (isExplicitTopicSwitchUtterance(event.transcript)) {
+        return handleTopicUtterance(
+          next(state, "LISTEN_TOPIC", { activeRequestId: ctx.activeRequestId + 1 }, [
+            { type: "CANCEL_ALL" },
+          ]),
+          event.transcript,
+          [{ transcript: event.transcript, confidence: 0.9 }],
+          0.9
+        );
+      }
       return submitAsk(state, event.transcript);
     }
     if (phase === "LESSON_STEP") {
       const { match } = matchTopicAcrossAlternatives([{ transcript: event.transcript }]);
       const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
-      if (isStrongTopicMatch(match) && match.topicId !== currentTopicId) {
+      if (
+        (isStrongTopicMatch(match) && match.topicId !== currentTopicId) ||
+        isExplicitTopicSwitchUtterance(event.transcript)
+      ) {
         return handleTopicUtterance(
-          next(state, "LISTEN_TOPIC", {}, [{ type: "CANCEL_ALL" }]),
+          next(state, "LISTEN_TOPIC", { activeRequestId: ctx.activeRequestId + 1 }, [
+            { type: "CANCEL_ALL" },
+          ]),
           event.transcript,
           [{ transcript: event.transcript, confidence: 0.9 }],
           0.9
@@ -1559,6 +1733,17 @@ export function voiceReducer(
         // Stay in READY with greeting shown as caption; first tap triggers GREETING
         return state;
       }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          normalizedEvent.confidence ?? 1
+        );
+      }
+      if (normalizedEvent.type === "SELECT_TOPIC") {
+        return voiceReducer(next(state, "TOPIC_GRID", {}, []), normalizedEvent);
+      }
       return state;
     }
 
@@ -1568,6 +1753,14 @@ export function voiceReducer(
     case "CONFIRM_NO_SPEAK": {
       if (normalizedEvent.type === "SPEECH_END") {
         return enterListenTopic(state);
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          normalizedEvent.confidence ?? 1
+        );
       }
       return state;
     }
@@ -1770,6 +1963,7 @@ export function voiceReducer(
                 label,
                 struggling: false,
               },
+              conceptFallback: undefined,
             },
             []
           ),
@@ -1789,15 +1983,43 @@ export function voiceReducer(
     }
 
     case "BUILD": {
+      if (normalizedEvent.type === "CANCEL_BUILD") {
+        return enterTopicGrid(
+          next(
+            state,
+            "BUILD",
+            {
+              activeRequestId: ctx.activeRequestId + 1,
+              candidateTopic: undefined,
+              conceptFallback: undefined,
+            },
+            []
+          )
+        );
+      }
       if (normalizedEvent.type === "LESSON_OK") {
+        if (!candidateMatchesLesson(ctx.candidateTopic, normalizedEvent.lesson)) {
+          return enterNo3dFallback(
+            state,
+            ctx.candidateTopic?.label ?? showLine(normalizedEvent.lesson.title, ctx.activeLang)
+          );
+        }
         return startLesson(state, normalizedEvent.lesson);
       }
       if (normalizedEvent.type === "LESSON_FAIL") {
-        const nearest = ctx.candidateTopic?.topicId
-          ? getLessonByTopicId(ctx.candidateTopic.topicId)
-          : undefined;
-        if (nearest) return startLesson(state, nearest);
-        return enterTopicGrid(state, !ctx.aiEnabled);
+        const label =
+          ctx.candidateTopic?.label ??
+          (ctx.topic ? showLine(ctx.topic.title, ctx.activeLang) : ctx.lastTranscript) ??
+          "this topic";
+        return enterNo3dFallback(state, label);
+      }
+      if (normalizedEvent.type === "TRANSCRIPT") {
+        return handleTopicUtterance(
+          state,
+          normalizedEvent.transcript,
+          normalizedEvent.alternatives ?? [],
+          normalizedEvent.confidence ?? 1
+        );
       }
       return state;
     }
@@ -1834,6 +2056,23 @@ export function voiceReducer(
         }
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        const { match } = matchTopicAcrossAlternatives([
+          { transcript: normalizedEvent.transcript },
+        ]);
+        const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
+        if (
+          (isStrongTopicMatch(match) && match.topicId !== currentTopicId) ||
+          isExplicitTopicSwitchUtterance(normalizedEvent.transcript)
+        ) {
+          return handleTopicUtterance(
+            next(state, "LISTEN_TOPIC", { activeRequestId: ctx.activeRequestId + 1 }, [
+              { type: "CANCEL_ALL" },
+            ]),
+            normalizedEvent.transcript,
+            normalizedEvent.alternatives ?? [],
+            normalizedEvent.confidence ?? 1
+          );
+        }
         if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
           return submitAsk(state, normalizedEvent.transcript);
         }
@@ -1859,9 +2098,14 @@ export function voiceReducer(
           { transcript: normalizedEvent.transcript },
         ]);
         const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
-        if (isStrongTopicMatch(match) && match.topicId !== currentTopicId) {
+        if (
+          (isStrongTopicMatch(match) && match.topicId !== currentTopicId) ||
+          isExplicitTopicSwitchUtterance(normalizedEvent.transcript)
+        ) {
           return handleTopicUtterance(
-            state,
+            next(state, "LISTEN_TOPIC", { activeRequestId: ctx.activeRequestId + 1 }, [
+              { type: "CANCEL_ALL" },
+            ]),
             normalizedEvent.transcript,
             normalizedEvent.alternatives ?? [],
             normalizedEvent.confidence ?? 0.9
@@ -1886,6 +2130,23 @@ export function voiceReducer(
       if (normalizedEvent.type === "TRANSCRIPT") {
         const cmd = detectCommand(normalizedEvent.transcript);
         if (cmd) return voiceReducer(state, { type: "COMMAND", command: cmd });
+        const { match } = matchTopicAcrossAlternatives([
+          { transcript: normalizedEvent.transcript },
+        ]);
+        const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
+        if (
+          (isStrongTopicMatch(match) && match.topicId !== currentTopicId) ||
+          isExplicitTopicSwitchUtterance(normalizedEvent.transcript)
+        ) {
+          return handleTopicUtterance(
+            next(state, "LISTEN_TOPIC", { activeRequestId: ctx.activeRequestId + 1 }, [
+              { type: "CANCEL_ALL" },
+            ]),
+            normalizedEvent.transcript,
+            normalizedEvent.alternatives ?? [],
+            normalizedEvent.confidence ?? 1
+          );
+        }
         if (isCrossQuestionUtterance(normalizedEvent.transcript)) {
           return submitAsk(state, normalizedEvent.transcript);
         }
@@ -2107,12 +2368,15 @@ export function voiceReducer(
             [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, ctx.activeLang)]
           );
         }
-        // Check if they directly named another showcase topic
+        // Check if they directly named another showcase topic or asked to switch topics
         const { match } = matchTopicAcrossAlternatives([
           { transcript: normalizedEvent.transcript },
         ]);
         const currentTopicId = ctx.topic?.id ?? ctx.lesson?.topicId;
-        if (isStrongTopicMatch(match) && match.topicId !== currentTopicId) {
+        if (
+          (isStrongTopicMatch(match) && match.topicId !== currentTopicId) ||
+          isExplicitTopicSwitchUtterance(normalizedEvent.transcript)
+        ) {
           return handleTopicUtterance(
             state,
             normalizedEvent.transcript,

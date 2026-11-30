@@ -41,33 +41,49 @@ describe("parseNumbersAndFractions", () => {
   });
 });
 
-describe("evaluate against fractions lesson question", () => {
-  const q = LIBRARY_LESSONS.fractions!.question!;
+describe("evaluate against robotics and fraction expectations", () => {
+  const q = LIBRARY_LESSONS.robotics!.question!;
+  const fracExpected = { kind: "fraction" as const, num: 2, den: 8, acceptEquivalent: true };
+  const fracWrong = [
+    { match: { kind: "number" as const, value: 10 }, misconception: "added-the-numbers" },
+    { match: { kind: "number" as const, value: 6 }, misconception: "subtracted-leftover-count" },
+    { match: { kind: "number" as const, value: 4 }, misconception: "divided-instead-of-fraction" },
+    { match: { kind: "fraction" as const, num: 8, den: 2, acceptEquivalent: false }, misconception: "inverted-fraction" },
+    { match: { kind: "number" as const, value: 2 }, misconception: "gave-count-not-fraction" },
+  ];
+
+  it("evaluates robotics expected answer and misconception patterns", () => {
+    expect(evaluate("CPU chip", q.expected, q.wrong)).toEqual({ verdict: "correct" });
+    expect(evaluate("sensors", q.expected, q.wrong)).toEqual({
+      verdict: "wrong",
+      misconception: "named-sensor-not-brain",
+    });
+  });
 
   it("accepts 2/8 and all spoken equivalents (including 1/4)", () => {
     for (const ans of ["do bata aath", "2/8", "one fourth", "ek chauthai", "aath mein se do", "2 upon 8"]) {
-      expect(evaluate(ans, q.expected, q.wrong)).toEqual({ verdict: "correct" });
+      expect(evaluate(ans, fracExpected, fracWrong)).toEqual({ verdict: "correct" });
     }
   });
 
-  it("detects every known misconception pattern", () => {
-    expect(evaluate("das", q.expected, q.wrong)).toEqual({
+  it("detects every known fraction misconception pattern", () => {
+    expect(evaluate("das", fracExpected, fracWrong)).toEqual({
       verdict: "wrong",
       misconception: "added-the-numbers",
     });
-    expect(evaluate("chhe", q.expected, q.wrong)).toEqual({
+    expect(evaluate("chhe", fracExpected, fracWrong)).toEqual({
       verdict: "wrong",
       misconception: "subtracted-leftover-count",
     });
-    expect(evaluate("4", q.expected, q.wrong)).toEqual({
+    expect(evaluate("4", fracExpected, fracWrong)).toEqual({
       verdict: "wrong",
       misconception: "divided-instead-of-fraction",
     });
-    expect(evaluate("8/2", q.expected, q.wrong)).toEqual({
+    expect(evaluate("8/2", fracExpected, fracWrong)).toEqual({
       verdict: "wrong",
       misconception: "inverted-fraction",
     });
-    expect(evaluate("2", q.expected, q.wrong)).toEqual({
+    expect(evaluate("2", fracExpected, fracWrong)).toEqual({
       verdict: "wrong",
       misconception: "gave-count-not-fraction",
     });
@@ -98,11 +114,7 @@ describe("evaluate against fractions lesson question", () => {
     expect(small.matched).toBe(true);
     expect(small.answer.roman).toContain("Mercury");
 
-    const frac = answerCrossQuestionOffline("fractions", "which is bigger 1/2 or 1/4?");
-    expect(frac.matched).toBe(true);
-    expect(frac.answer.en).toContain("1/2");
-
-    const photo = answerCrossQuestionOffline("ai-topic", "What does chlorophyll do?", "Photosynthesis");
+    const photo = answerCrossQuestionOffline("photosynthesis", "What does chlorophyll do?");
     expect(photo.matched).toBe(true);
     expect(photo.answer.en).toContain("chlorophyll");
 

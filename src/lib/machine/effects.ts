@@ -32,9 +32,10 @@ export type Effect =
       mode: "turn" | "command";
     }
   | { type: "START_TIMER"; ms: number }
-  | { type: "FETCH_UNDERSTAND"; utterance: string; lang: Lang }
+  | { type: "FETCH_UNDERSTAND"; utterance: string; lang: Lang; requestId: number }
   | {
       type: "FETCH_LESSON";
+      requestId: number;
       topicId?: string;
       topicLabel: string;
       lang: Lang;
@@ -42,6 +43,7 @@ export type Effect =
     }
   | {
       type: "FETCH_JUDGE";
+      requestId: number;
       lessonId: string;
       question: Question;
       utterance: string;
@@ -49,6 +51,7 @@ export type Effect =
     }
   | {
       type: "FETCH_ASK";
+      requestId: number;
       topicId?: string;
       topicLabel: string;
       question: string;

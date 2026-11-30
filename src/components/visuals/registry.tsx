@@ -29,6 +29,7 @@ export function renderVisual(
           onSelectLabel={onSelectLabel}
           activeLayoutId={patch?.layoutActiveId}
           badge={patch?.badge}
+          zoomRegion={patch?.zoomRegion}
         />
       );
       break;
@@ -39,6 +40,7 @@ export function renderVisual(
           onSelectLabel={onSelectLabel}
           activeLayoutId={patch?.layoutActiveId}
           badge={patch?.badge}
+          zoomRegion={patch?.zoomRegion}
         />
       );
       break;
@@ -49,6 +51,7 @@ export function renderVisual(
           onSelectLabel={onSelectLabel}
           activeLayoutId={patch?.layoutActiveId}
           badge={patch?.badge}
+          zoomRegion={patch?.zoomRegion}
         />
       );
       break;
