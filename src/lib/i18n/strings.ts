@@ -52,6 +52,10 @@ export interface Strings {
     aiLabel: string;
     offlineLabel: string;
     insecureContextHelp: string;
+    tapAndSpeakNote: string;
+    typeFieldLabel: string;
+    askFieldLabel: string;
+    keyFactsTitle: string;
     micSteps: [string, string, string];
     buildStages: [string, string, string, string];
   };

@@ -161,6 +161,10 @@ export const hi: Strings = {
     aiLabel: "AI",
     offlineLabel: "Offline",
     insecureContextHelp: "माइक चलाने के लिए localhost या https पर खोलो।",
+    tapAndSpeakNote: "दबाओ और बोलो!",
+    typeFieldLabel: "टॉपिक लिखो",
+    askFieldLabel: "सवाल लिखो",
+    keyFactsTitle: "ज़्यादा जानें (किसी भी point पर दबाकर सवाल पूछो)",
     micSteps: [
       "1. ऊपर address bar में ताले (🔒) या mic के निशान पर दबाओ",
       "2. Microphone को 'Allow' चुनो",

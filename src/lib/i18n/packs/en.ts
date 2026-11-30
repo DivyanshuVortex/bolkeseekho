@@ -96,6 +96,10 @@ export const en: Strings = {
     aiLabel: "AI",
     offlineLabel: "Offline",
     insecureContextHelp: "Open on localhost or https to use the microphone.",
+    tapAndSpeakNote: "Tap and speak!",
+    typeFieldLabel: "Type topic",
+    askFieldLabel: "Ask question",
+    keyFactsTitle: "Key Facts (Tap any to ask deeper)",
     micSteps: [
       "1. Tap the lock (🔒) or mic icon in the address bar",
       "2. Set Microphone to 'Allow'",

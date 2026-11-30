@@ -34,6 +34,10 @@ export const hinglish: Strings = {
     aiLabel: "AI",
     offlineLabel: "Offline",
     insecureContextHelp: "Mic ke liye localhost ya https par kholo.",
+    tapAndSpeakNote: "Tap aur bolo!",
+    typeFieldLabel: "Topic likho",
+    askFieldLabel: "Sawal likho",
+    keyFactsTitle: "Zaroori baatein (kisi bhi point par dabakar poochho)",
     micSteps: [
       "1. Upar address bar mein lock (🔒) ya mic icon dabao",
       "2. Microphone ko 'Allow' chuno",

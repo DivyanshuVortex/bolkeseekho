@@ -2,7 +2,10 @@
 // components/TextFallback.tsx — compact last-resort text input (acts like a transcript)
 
 import React, { useState } from "react";
+import { Send } from "lucide-react";
 import { getPack } from "@/lib/i18n";
+import { Button } from "@/components/ui/Button";
+import { Field } from "@/components/ui/Field";
 import type { Lang } from "@/lib/types";
 
 export interface TextFallbackProps {
@@ -13,60 +16,30 @@ export interface TextFallbackProps {
 export function TextFallback({ lang, onSubmit }: TextFallbackProps) {
   const [value, setValue] = useState("");
   const ui = getPack(lang).ui;
+  const trimmed = value.trim();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = value.trim();
     if (!trimmed) return;
     onSubmit(trimmed);
     setValue("");
   };
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      style={{
-        display: "flex",
-        gap: "8px",
-        width: "100%",
-        padding: "0 4px",
-      }}
-    >
-      <input
+    <form onSubmit={handleSubmit} className="bks-form-row">
+      <Field
+        label={ui.typeFieldLabel}
         type="text"
+        maxLength={300}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder={ui.typePlaceholder}
         aria-label={ui.typePlaceholder}
-        style={{
-          flex: 1,
-          minHeight: "48px",
-          padding: "8px 12px",
-          borderRadius: "var(--radius-control)",
-          border: "var(--border-ink)",
-          background: "var(--paper)",
-          color: "var(--ink)",
-          fontSize: "1rem",
-        }}
       />
-      <button
-        type="submit"
-        style={{
-          minHeight: "48px",
-          minWidth: "72px",
-          padding: "8px 16px",
-          borderRadius: "var(--radius-control)",
-          border: "2px solid var(--vermillion)",
-          background: "var(--vermillion)",
-          color: "var(--white)",
-          fontWeight: 700,
-          fontSize: "0.95rem",
-          cursor: "pointer",
-          touchAction: "manipulation",
-        }}
-      >
-        {ui.send}
-      </button>
+      <Button type="submit" variant="primary" disabled={!trimmed}>
+        <Send size={16} strokeWidth={2.2} aria-hidden />
+        <span>{ui.send}</span>
+      </Button>
     </form>
   );
 }

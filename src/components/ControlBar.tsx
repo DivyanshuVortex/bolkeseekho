@@ -1,8 +1,10 @@
 "use client";
-// components/ControlBar.tsx — Ruko, Phir se, Aage, plus Ask Doubt button (>=56px targets)
+// components/ControlBar.tsx — Pause/Resume, Repeat, Next, plus Ask Doubt button (>=56px targets)
 
 import React from "react";
+import { MessageCircle, Pause, Play, RotateCcw, SkipForward } from "lucide-react";
 import { getPack } from "@/lib/i18n";
+import { Button } from "@/components/ui/Button";
 import type { CommandKind, Lang } from "@/lib/types";
 
 export interface ControlBarProps {
@@ -22,92 +24,57 @@ export function ControlBar({
 }: ControlBarProps) {
   const ui = getPack(lang).ui;
 
-  const btnBase: React.CSSProperties = {
-    minHeight: "56px",
-    minWidth: "74px",
-    flex: 1,
-    padding: "8px",
-    borderRadius: "var(--radius-control)",
-    border: "var(--border-ink)",
-    background: "var(--paper)",
-    color: "var(--ink)",
-    fontSize: "0.9rem",
-    fontWeight: 700,
-    cursor: "pointer",
-    touchAction: "manipulation",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "4px",
-  };
-
   return (
-    <div
-      style={{
-        display: "flex",
-        gap: "8px",
-        width: "100%",
-        flexWrap: "wrap",
-      }}
-    >
+    <div className="bks-control-bar">
       {paused ? (
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          tone="leaf"
+          className="bks-control-btn"
           onClick={onResume}
-          style={{
-            ...btnBase,
-            background: "var(--leaf)",
-            borderColor: "var(--leaf)",
-            color: "var(--white)",
-          }}
         >
-          <span aria-hidden>▶</span>
+          <Play size={16} strokeWidth={2.2} aria-hidden />
           <span>{ui.play}</span>
-        </button>
+        </Button>
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          className="bks-control-btn"
           onClick={() => onCommand("stop")}
-          style={btnBase}
         >
-          <span aria-hidden>⏸</span>
+          <Pause size={16} strokeWidth={2.2} aria-hidden />
           <span>{ui.ruko}</span>
-        </button>
+        </Button>
       )}
 
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        className="bks-control-btn"
         onClick={() => onCommand("repeat")}
-        style={btnBase}
       >
-        <span aria-hidden>↺</span>
+        <RotateCcw size={16} strokeWidth={2.2} aria-hidden />
         <span>{ui.phirSe}</span>
-      </button>
+      </Button>
 
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        className="bks-control-btn"
         onClick={() => onCommand("next")}
-        style={btnBase}
       >
         <span>{ui.aage}</span>
-        <span aria-hidden>⏭</span>
-      </button>
+        <SkipForward size={16} strokeWidth={2.2} aria-hidden />
+      </Button>
 
       {onAskDoubt && (
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          tone="plum"
+          className="bks-control-btn bks-control-btn--ask"
           onClick={onAskDoubt}
-          style={{
-            ...btnBase,
-            background: "var(--plum)",
-            borderColor: "var(--plum)",
-            color: "var(--white)",
-            flex: 1.2,
-          }}
         >
-          <span aria-hidden>💬</span>
+          <MessageCircle size={16} strokeWidth={2.2} aria-hidden />
           <span>{ui.askDoubt}</span>
-        </button>
+        </Button>
       )}
     </div>
   );
