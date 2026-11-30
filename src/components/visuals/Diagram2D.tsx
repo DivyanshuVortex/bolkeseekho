@@ -129,6 +129,17 @@ interface SvgAstNode {
   children: Array<SvgAstNode | string>;
 }
 
+/** Decode HTML entities that appear in raw SVG source text nodes. */
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, "\u00a0");
+}
+
 function parseAttributes(rawAttrs: string): Record<string, string> {
   const props: Record<string, string> = {};
   const attrRe = /([a-zA-Z0-9:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -153,7 +164,7 @@ function renderSvgMarkupToReact(markup: string, uid: string): React.ReactNode[] 
   while ((m = tokenRe.exec(markup)) !== null) {
     const full = m[0];
     if (m[3]) {
-      const txt = m[3].replace(/\s+/g, " ");
+      const txt = decodeHtmlEntities(m[3].replace(/\s+/g, " "));
       if (txt.trim()) stack[stack.length - 1]!.children.push(txt);
       continue;
     }
@@ -1331,6 +1342,53 @@ export function Diagram2D({ spec, onSelectLabel, activeLayoutId, badge, zoomRegi
           </svg>
         )}
       </div>
+      {/* Title overlay — rendered OUTSIDE the zoom viewport so it never pans or crops */}
+      {safeSpec.title && (
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            background: "rgba(0,0,0,0.52)",
+            backdropFilter: "blur(3px)",
+            WebkitBackdropFilter: "blur(3px)",
+            padding: safeSpec.subtitle ? "6px 12px 8px" : "7px 12px",
+            borderRadius: "0.9rem 0.9rem 0 0",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              color: "#f8fafc",
+              fontSize: "13px",
+              fontWeight: 800,
+              lineHeight: 1.3,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {safeSpec.title}
+          </div>
+          {safeSpec.subtitle && (
+            <div
+              style={{
+                color: "#94a3b8",
+                fontSize: "11px",
+                fontWeight: 600,
+                lineHeight: 1.3,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                marginTop: "2px",
+              }}
+            >
+              {safeSpec.subtitle}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

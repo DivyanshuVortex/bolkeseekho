@@ -57,7 +57,7 @@ export const solarSystemLesson: Lesson = {
         },
       },
       visualPatch: {
-        zoomRegion: { x: 0.5, y: 0.54, scale: 1.55 },
+        zoomRegion: { x: 0.5, y: 0.54, scale: 1.1 },
         badge: "Step 1: The Sun",
       },
       say: {
@@ -179,7 +179,7 @@ export const solarSystemLesson: Lesson = {
         },
       },
       visualPatch: {
-        zoomRegion: { x: 0.52, y: 0.55, scale: 1.35 },
+        zoomRegion: { x: 0.52, y: 0.55, scale: 1.1 },
         badge: "Step 3: Outer Giants",
       },
       say: {
@@ -208,7 +208,44 @@ export const solarSystemLesson: Lesson = {
           theme: "space",
           title: "4. Dramatic Size Comparison",
           subtitle: "Jupiter could hold 1,300 Earths — and the Sun could hold 1,300,000!",
-          svg: "<defs><linearGradient id='barS' x1='0' y1='0' x2='1' y2='0'><stop offset='0%' stop-color='#38bdf8'/><stop offset='100%' stop-color='#f97316'/></linearGradient></defs><line x1='80' y1='330' x2='890' y2='330' stroke='#334155' stroke-width='2'/><circle cx='120' cy='330' r='10' fill='#cbd5e1'/><text x='120' y='370' text-anchor='middle' fill='#cbd5e1' font-size='12' font-weight='700'>Mercury</text><circle cx='200' cy='330' r='19' fill='#fde68a'/><text x='200' y='370' text-anchor='middle' fill='#fde68a' font-size='12' font-weight='700'>Venus</text><circle cx='290' cy='330' r='21' fill='#38bdf8'/><text x='290' y='370' text-anchor='middle' fill='#7dd3fc' font-size='12' font-weight='700'>Earth (1x)</text><circle cx='370' cy='330' r='13' fill='#ef4444'/><text x='370' y='370' text-anchor='middle' fill='#fca5a5' font-size='12' font-weight='700'>Mars</text><circle cx='505' cy='295' r='92' fill='#fb923c' stroke='#fed7aa' stroke-width='2.5'/><text x='505' y='412' text-anchor='middle' fill='#fed7aa' font-size='13.5' font-weight='800'>Jupiter (11x Earth width!)</text><ellipse cx='705' cy='305' rx='95' ry='24' transform='rotate(-14 705 305)' fill='none' stroke='#fef3c7' stroke-width='6'/><circle cx='705' cy='305' r='68' fill='#fcd34d'/><text x='705' y='412' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>Saturn (9x)</text><circle cx='835' cy='316' r='34' fill='#67e8f9'/><text x='835' y='370' text-anchor='middle' fill='#cffafe' font-size='12' font-weight='700'>Uranus</text><circle cx='905' cy='317' r='32' fill='#3b82f6'/><text x='905' y='370' text-anchor='middle' fill='#93c5fd' font-size='12' font-weight='700'>Neptune</text><rect x='230' y='110' width='500' height='44' rx='12' fill='#0f172a' stroke='#fbbf24' stroke-width='1.5'/><text x='480' y='137' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>Smallest: Mercury  |  Biggest Planet: Jupiter  |  Star: Sun (109x Earth)</text>",
+          svg: "<defs><linearGradient id='jupG4' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='#fdba74'/><stop offset='45%' stop-color='#ea580c'/><stop offset='100%' stop-color='#fb923c'/></linearGradient><linearGradient id='satG4' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='#fef08a'/><stop offset='100%' stop-color='#eab308'/></linearGradient></defs>" +
+            /* baseline */
+            "<line x1='70' y1='360' x2='890' y2='360' stroke='#334155' stroke-width='1.5'/>" +
+            /* Mercury */
+            "<circle cx='105' cy='360' r='11' fill='#cbd5e1' stroke='#94a3b8' stroke-width='1.5'/>" +
+            "<rect x='55' y='378' width='100' height='34' rx='8' fill='rgba(15,23,42,0.88)' stroke='#cbd5e1' stroke-width='1.2'/>" +
+            "<text x='105' y='398' text-anchor='middle' fill='#f8fafc' font-size='13' font-weight='800'>Mercury</text>" +
+            /* Venus */
+            "<circle cx='210' cy='360' r='20' fill='#fde68a' stroke='#f59e0b' stroke-width='2'/>" +
+            "<rect x='160' y='386' width='100' height='34' rx='8' fill='rgba(15,23,42,0.88)' stroke='#fde68a' stroke-width='1.2'/>" +
+            "<text x='210' y='406' text-anchor='middle' fill='#fef08a' font-size='13' font-weight='800'>Venus</text>" +
+            /* Earth */
+            "<circle cx='320' cy='360' r='22' fill='#0284c7' stroke='#7dd3fc' stroke-width='2.5'/>" +
+            "<ellipse cx='316' cy='354' rx='10' ry='7' fill='#22c55e'/>" +
+            "<rect x='268' y='386' width='104' height='34' rx='8' fill='rgba(15,23,42,0.88)' stroke='#38bdf8' stroke-width='1.4'/>" +
+            "<text x='320' y='406' text-anchor='middle' fill='#7dd3fc' font-size='13' font-weight='800'>Earth (1x)</text>" +
+            /* Mars */
+            "<circle cx='420' cy='360' r='14' fill='#ef4444' stroke='#fca5a5' stroke-width='2'/>" +
+            "<rect x='370' y='380' width='100' height='34' rx='8' fill='rgba(15,23,42,0.88)' stroke='#f87171' stroke-width='1.2'/>" +
+            "<text x='420' y='400' text-anchor='middle' fill='#fecaca' font-size='13' font-weight='800'>Mars</text>" +
+            /* Jupiter — centred at 560, r=88 */
+            "<circle cx='560' cy='296' r='88' fill='url(#jupG4)' stroke='#fed7aa' stroke-width='2.5'/>" +
+            "<ellipse cx='578' cy='318' rx='17' ry='10' fill='#dc2626' fill-opacity='0.82'/>" +
+            "<rect x='480' y='396' width='160' height='36' rx='9' fill='rgba(15,23,42,0.92)' stroke='#fb923c' stroke-width='1.5'/>" +
+            "<text x='560' y='419' text-anchor='middle' fill='#fed7aa' font-size='14' font-weight='800'>Jupiter (11× Earth!)</text>" +
+            /* Saturn — centred at 745, r=64 */
+            "<ellipse cx='745' cy='310' rx='92' ry='22' transform='rotate(-15 745 310)' fill='none' stroke='#fef3c7' stroke-width='7' stroke-opacity='0.75'/>" +
+            "<circle cx='745' cy='310' r='64' fill='url(#satG4)'/>" +
+            "<ellipse cx='745' cy='310' rx='92' ry='22' transform='rotate(-15 745 310)' fill='none' stroke='#fde68a' stroke-width='2.5'/>" +
+            "<rect x='678' y='396' width='134' height='36' rx='9' fill='rgba(15,23,42,0.92)' stroke='#fcd34d' stroke-width='1.5'/>" +
+            "<text x='745' y='419' text-anchor='middle' fill='#fef08a' font-size='14' font-weight='800'>Saturn (9×)</text>" +
+            /* Uranus + Neptune squeezed into right pocket as smaller circles */
+            "<circle cx='862' cy='332' r='25' fill='#67e8f9' stroke='#bae6fd' stroke-width='2'/>" +
+            "<rect x='830' y='362' width='64' height='28' rx='7' fill='rgba(15,23,42,0.88)' stroke='#67e8f9' stroke-width='1'/>" +
+            "<text x='862' y='380' text-anchor='middle' fill='#cffafe' font-size='11.5' font-weight='800'>Uranus</text>" +
+            "<circle cx='862' cy='440' r='22' fill='#3b82f6' stroke='#93c5fd' stroke-width='2'/>" +
+            "<rect x='830' y='467' width='64' height='28' rx='7' fill='rgba(15,23,42,0.88)' stroke='#60a5fa' stroke-width='1'/>" +
+            "<text x='862' y='484' text-anchor='middle' fill='#bfdbfe' font-size='11.5' font-weight='800'>Neptune</text>",
         },
         scene3d: {
           type: "scene3d",
@@ -226,7 +263,7 @@ export const solarSystemLesson: Lesson = {
         },
       },
       visualPatch: {
-        zoomRegion: { x: 0.54, y: 0.56, scale: 1.42 },
+        zoomRegion: { x: 0.5, y: 0.56, scale: 1.0 },
         badge: "Step 4: Sizes",
       },
       say: {
@@ -287,7 +324,7 @@ export const solarSystemLesson: Lesson = {
         },
       },
       visualPatch: {
-        zoomRegion: { x: 0.45, y: 0.52, scale: 1.5 },
+        zoomRegion: { x: 0.5, y: 0.52, scale: 1.15 },
         badge: "Step 5: Earth & Moon",
       },
       say: {
@@ -330,7 +367,7 @@ export const solarSystemLesson: Lesson = {
         scene3d: FULL_SOLAR_ORBIT_3D("Full 8-Planet Orbiting System"),
       },
       visualPatch: {
-        zoomRegion: { x: 0.68, y: 0.54, scale: 1.45 },
+        zoomRegion: { x: 0.5, y: 0.54, scale: 1.15 },
         badge: "Step 6: Orbits & Seasons",
       },
       say: {
@@ -411,8 +448,8 @@ export const solarSystemLesson: Lesson = {
             { kind: "circle", cx: 180, cy: 270, r: 68, fill: "#fef08a", fillTo: "#ea580c", glow: true, label: "Sun" },
             { kind: "arrow", x1: 256, y1: 270, x2: 430, y2: 270, color: "#fde047", strokeWidth: 5, dashed: true, animate: "flow", label: "First Ray" },
             { kind: "circle", cx: 470, cy: 270, r: 28, fill: "#cbd5e1", stroke: "#fef08a", strokeWidth: 3, animate: "pulse", label: "1. Mercury" },
-            { kind: "circle", cx: 630, cy: 270, r: 34, fill: "#fde68a", opacity: 0.45, label: "2. Venus" },
-            { kind: "circle", cx: 790, cy: 270, r: 38, fill: "#38bdf8", opacity: 0.45, label: "3. Earth" },
+            { kind: "circle", cx: 630, cy: 270, r: 34, fill: "#fde68a", opacity: 0.75, label: "2. Venus" },
+            { kind: "circle", cx: 790, cy: 270, r: 38, fill: "#38bdf8", opacity: 0.75, label: "3. Earth" },
           ],
         },
         scene3d: {

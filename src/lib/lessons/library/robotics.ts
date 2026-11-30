@@ -6,48 +6,91 @@ const FULL_ROBOTICS_2D: Diagram2DSpec = {
   type: "diagram2d",
   theme: "blueprint",
   title: "How Robots Work — Sense, Think, Act",
-  subtitle: "Sensors gather data, CPU Brain decides, Motors & Actuators move",
+  subtitle: "Sensors gather data · CPU Brain decides · Motors & Actuators move",
   svg:
     "<defs>" +
-    "<linearGradient id='rbMetal' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#60a5fa'/><stop offset='100%' stop-color='#1e40af'/></linearGradient>" +
-    "<linearGradient id='rbCpu' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#fde047'/><stop offset='100%' stop-color='#d97706'/></linearGradient>" +
+    "<linearGradient id='rbMetal' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#60a5fa'/><stop offset='100%' stop-color='#1d4ed8'/></linearGradient>" +
+    "<linearGradient id='rbCpu' x1='0%' y1='0%' x2='100%' y2='100%'><stop offset='0%' stop-color='#fde047'/><stop offset='100%' stop-color='#b45309'/></linearGradient>" +
+    "<linearGradient id='rbBat' x1='0' y1='0' x2='1' y2='0'><stop offset='0%' stop-color='#22c55e'/><stop offset='100%' stop-color='#065f46'/></linearGradient>" +
     "<marker id='rbArr' markerWidth='9' markerHeight='9' refX='7' refY='4.5' orient='auto'><path d='M1 1 L8 4.5 L1 8 Z' fill='#38bdf8'/></marker>" +
+    "<marker id='rbYArr' markerWidth='9' markerHeight='9' refX='7' refY='4.5' orient='auto'><path d='M1 1 L8 4.5 L1 8 Z' fill='#fde047'/></marker>" +
+    "<filter id='rbGlow' x='-30%' y='-30%' width='160%' height='160%'><feGaussianBlur stdDeviation='5' result='b'/><feMerge><feMergeNode in='b'/><feMergeNode in='SourceGraphic'/></feMerge></filter>" +
     "</defs>" +
-    // Antenna & Head (Sensors)
-    "<line x1='480' y1='68' x2='480' y2='105' stroke='#94a3b8' stroke-width='5' stroke-linecap='round'/>" +
-    "<circle class='bks-lit-pulse' cx='480' cy='62' r='10' fill='#fde047'/>" +
-    "<rect x='390' y='105' width='180' height='100' rx='24' fill='url(#rbMetal)' stroke='#bae6fd' stroke-width='3'/>" +
-    "<circle cx='440' cy='152' r='18' fill='#0f172a' stroke='#38bdf8' stroke-width='2.5'/>" +
-    "<circle cx='440' cy='152' r='7' fill='#38bdf8'/>" +
-    "<circle cx='520' cy='152' r='18' fill='#0f172a' stroke='#38bdf8' stroke-width='2.5'/>" +
-    "<circle cx='520' cy='152' r='7' fill='#38bdf8'/>" +
-    // Neck & Torso (CPU Brain + Battery)
-    "<rect x='455' y='205' width='50' height='22' fill='#475569'/>" +
-    "<rect x='355' y='227' width='250' height='165' rx='24' fill='url(#rbMetal)' stroke='#bae6fd' stroke-width='3'/>" +
-    // CPU Chip
-    "<rect x='415' y='252' width='130' height='66' rx='12' fill='#0f172a' stroke='#fde047' stroke-width='2.5'/>" +
-    "<rect x='435' y='268' width='90' height='34' rx='6' fill='url(#rbCpu)'/>" +
-    "<text x='480' y='290' text-anchor='middle' fill='#0f172a' font-size='13' font-weight='800'>CPU BRAIN</text>" +
-    // Battery Pack
-    "<rect x='420' y='334' width='120' height='38' rx='9' fill='#064e3b' stroke='#34d399' stroke-width='2'/>" +
-    "<rect x='430' y='342' width='78' height='22' rx='5' fill='#22c55e'/>" +
-    "<text x='480' y='358' text-anchor='middle' fill='#f8fafc' font-size='11.5' font-weight='800'>BATTERY</text>" +
-    // Arms & Motors
-    "<circle cx='340' cy='258' r='22' fill='#f59e0b' stroke='#fef3c7' stroke-width='2.5'/>" +
-    "<rect x='255' y='246' width='72' height='24' rx='10' fill='#3b82f6' stroke='#bae6fd' stroke-width='2'/>" +
-    "<circle cx='620' cy='258' r='22' fill='#f59e0b' stroke='#fef3c7' stroke-width='2.5'/>" +
-    "<rect x='633' y='246' width='72' height='24' rx='10' fill='#3b82f6' stroke='#bae6fd' stroke-width='2'/>" +
-    // Legs
-    "<rect x='400' y='392' width='48' height='88' rx='12' fill='#1e3a8a' stroke='#93c5fd' stroke-width='2'/>" +
-    "<rect x='512' y='392' width='48' height='88' rx='12' fill='#1e3a8a' stroke='#93c5fd' stroke-width='2'/>" +
-    // Signal flow arrows
-    "<path class='bks-diagram-flow' d='M 480 185 L 480 248' fill='none' stroke='#38bdf8' stroke-width='3.5' stroke-dasharray='6 4' marker-end='url(#rbArr)'/>" +
-    "<path class='bks-diagram-flow' d='M 415 285 L 365 262' fill='none' stroke='#fde047' stroke-width='3.5' stroke-dasharray='6 4' marker-end='url(#rbArr)'/>" +
-    "<path class='bks-diagram-flow' d='M 545 285 L 595 262' fill='none' stroke='#fde047' stroke-width='3.5' stroke-dasharray='6 4' marker-end='url(#rbArr)'/>" +
-    // Labels
-    "<rect x='610' y='118' width='205' height='42' rx='10' fill='#0f172a' fill-opacity='0.9' stroke='#38bdf8' stroke-width='1.4'/><text x='712' y='144' text-anchor='middle' fill='#7dd3fc' font-size='13' font-weight='800'>1. Sensors (Camera/Sonar)</text>" +
-    "<rect x='115' y='225' width='180' height='42' rx='10' fill='#0f172a' fill-opacity='0.9' stroke='#f59e0b' stroke-width='1.4'/><text x='205' y='251' text-anchor='middle' fill='#fde68a' font-size='13' font-weight='800'>3. Motors &amp; Actuators</text>" +
-    "<rect x='635' y='325' width='195' height='42' rx='10' fill='#0f172a' fill-opacity='0.9' stroke='#34d399' stroke-width='1.4'/><text x='732' y='351' text-anchor='middle' fill='#a7f3d0' font-size='13' font-weight='800'>4. Battery Power Supply</text>",
+
+    /* ── ROBOT BODY centred at x=480 ── */
+    /* Antenna beacon */
+    "<line x1='480' y1='80' x2='480' y2='118' stroke='#94a3b8' stroke-width='5' stroke-linecap='round'/>" +
+    "<circle class='bks-lit-pulse' cx='480' cy='74' r='11' fill='#fde047' filter='url(#rbGlow)'/>" +
+
+    /* Head */
+    "<rect x='396' y='118' width='168' height='96' rx='22' fill='url(#rbMetal)' stroke='#93c5fd' stroke-width='2.5'/>" +
+    /* Eyes */
+    "<circle cx='442' cy='162' r='20' fill='#0f172a' stroke='#38bdf8' stroke-width='2.5'/>" +
+    "<circle cx='442' cy='162' r='8' fill='#38bdf8'/>" +
+    "<circle cx='518' cy='162' r='20' fill='#0f172a' stroke='#38bdf8' stroke-width='2.5'/>" +
+    "<circle cx='518' cy='162' r='8' fill='#38bdf8'/>" +
+
+    /* Neck */
+    "<rect x='458' y='214' width='44' height='22' rx='6' fill='#475569'/>" +
+
+    /* Torso */
+    "<rect x='358' y='236' width='244' height='164' rx='22' fill='url(#rbMetal)' stroke='#93c5fd' stroke-width='2.5'/>" +
+
+    /* CPU chip */
+    "<rect x='412' y='258' width='136' height='72' rx='14' fill='#0f172a' stroke='#fde047' stroke-width='2.5'/>" +
+    "<rect x='430' y='272' width='100' height='40' rx='7' fill='url(#rbCpu)'/>" +
+    "<text x='480' y='297' text-anchor='middle' fill='#0f172a' font-size='14' font-weight='800'>CPU BRAIN</text>" +
+
+    /* Battery */
+    "<rect x='416' y='346' width='128' height='34' rx='8' fill='url(#rbBat)' stroke='#34d399' stroke-width='2'/>" +
+    "<text x='480' y='368' text-anchor='middle' fill='#f8fafc' font-size='13' font-weight='800'>⚡ BATTERY</text>" +
+
+    /* Left shoulder joint + arm */
+    "<circle cx='342' cy='264' r='20' fill='#f59e0b' stroke='#fef3c7' stroke-width='2.5'/>" +
+    "<rect x='258' y='252' width='72' height='24' rx='10' fill='#2563eb' stroke='#93c5fd' stroke-width='2'/>" +
+
+    /* Right shoulder joint + arm */
+    "<circle cx='618' cy='264' r='20' fill='#f59e0b' stroke='#fef3c7' stroke-width='2.5'/>" +
+    "<rect x='630' y='252' width='72' height='24' rx='10' fill='#2563eb' stroke='#93c5fd' stroke-width='2'/>" +
+
+    /* Legs */
+    "<rect x='402' y='400' width='52' height='92' rx='14' fill='#1e3a8a' stroke='#93c5fd' stroke-width='2'/>" +
+    "<rect x='506' y='400' width='52' height='92' rx='14' fill='#1e3a8a' stroke='#93c5fd' stroke-width='2'/>" +
+    /* Feet */
+    "<rect x='394' y='484' width='68' height='20' rx='8' fill='#1d4ed8' stroke='#60a5fa' stroke-width='1.5'/>" +
+    "<rect x='498' y='484' width='68' height='20' rx='8' fill='#1d4ed8' stroke='#60a5fa' stroke-width='1.5'/>" +
+
+    /* ── SIGNAL FLOW ARROWS ── */
+    /* Sensors → CPU (head bottom → torso top) */
+    "<path class='bks-diagram-flow' d='M 480 214 L 480 256' fill='none' stroke='#38bdf8' stroke-width='3.5' stroke-dasharray='6 4' marker-end='url(#rbArr)'/>" +
+    /* CPU → Left arm */
+    "<path class='bks-diagram-flow' d='M 412 294 L 364 268' fill='none' stroke='#fde047' stroke-width='3' stroke-dasharray='6 4' marker-end='url(#rbYArr)'/>" +
+    /* CPU → Right arm */
+    "<path class='bks-diagram-flow' d='M 548 294 L 596 268' fill='none' stroke='#fde047' stroke-width='3' stroke-dasharray='6 4' marker-end='url(#rbYArr)'/>" +
+
+    /* ── INLINE CALLOUT LABELS (all within x=200–700, safe for all step zooms) ── */
+
+    /* 1. SENSORS — box attached right of head, arrow pointing to eye */
+    "<rect x='574' y='120' width='124' height='42' rx='10' fill='rgba(15,23,42,0.92)' stroke='#38bdf8' stroke-width='1.5'/>" +
+    "<text x='636' y='138' text-anchor='middle' fill='#7dd3fc' font-size='12.5' font-weight='800'>1. SENSORS</text>" +
+    "<text x='636' y='154' text-anchor='middle' fill='#cbd5e1' font-size='10.5'>Camera · Sonar · IR</text>" +
+    "<line x1='574' y1='141' x2='564' y2='152' stroke='#38bdf8' stroke-width='1.3' stroke-dasharray='3 3'/>" +
+
+    /* 2. CPU BRAIN — already embedded in chip rect, add small floating tag */
+    "<rect x='550' y='258' width='50' height='22' rx='7' fill='rgba(253,224,71,0.18)' stroke='#fde047' stroke-width='1'/>" +
+    "<text x='575' y='273' text-anchor='middle' fill='#fef08a' font-size='9.5' font-weight='700'>2. CPU</text>" +
+
+    /* 3. MOTORS — box near left shoulder, within x=200-360 (visible in step-3 zoom at x=0.26) */
+    "<rect x='195' y='238' width='108' height='40' rx='9' fill='rgba(15,23,42,0.92)' stroke='#f59e0b' stroke-width='1.5'/>" +
+    "<text x='249' y='255' text-anchor='middle' fill='#fde68a' font-size='12' font-weight='800'>3. MOTORS</text>" +
+    "<text x='249' y='270' text-anchor='middle' fill='#cbd5e1' font-size='10'>Servo · Actuators</text>" +
+    "<line x1='303' y1='258' x2='320' y2='264' stroke='#f59e0b' stroke-width='1.3' stroke-dasharray='3 3'/>" +
+
+    /* 4. BATTERY — small tag right of battery bar */
+    "<rect x='550' y='346' width='108' height='34' rx='8' fill='rgba(15,23,42,0.92)' stroke='#34d399' stroke-width='1.5'/>" +
+    "<text x='604' y='360' text-anchor='middle' fill='#a7f3d0' font-size='12' font-weight='800'>4. BATTERY</text>" +
+    "<text x='604' y='374' text-anchor='middle' fill='#cbd5e1' font-size='10'>Li-Ion · Solar</text>" +
+    "<line x1='550' y1='363' x2='544' y2='363' stroke='#34d399' stroke-width='1.3' stroke-dasharray='3 3'/>",
 };
 
 const FULL_ROBOTICS_3D: Scene3DSpec = {
@@ -96,7 +139,7 @@ export const roboticsLesson: Lesson = {
         focusIds: ["robot"],
         dimOthers: false,
         cameraHint: [0, 0.5, 4.1],
-        zoomRegion: { x: 0.55, y: 0.28, scale: 1.75 },
+        zoomRegion: { x: 0.54, y: 0.34, scale: 1.25 },
         badge: "Step 1: Sensors (Sense)",
       },
       say: {
@@ -140,7 +183,7 @@ export const roboticsLesson: Lesson = {
         focusIds: ["robot"],
         dimOthers: false,
         cameraHint: [0, 0.2, 3.8],
-        zoomRegion: { x: 0.5, y: 0.52, scale: 1.9 },
+        zoomRegion: { x: 0.5, y: 0.52, scale: 1.3 },
         badge: "Step 2: CPU Brain (Think)",
       },
       say: {
@@ -165,7 +208,7 @@ export const roboticsLesson: Lesson = {
         focusIds: ["robot"],
         dimOthers: false,
         cameraHint: [-1.4, 0.1, 4.0],
-        zoomRegion: { x: 0.26, y: 0.46, scale: 1.85 },
+        zoomRegion: { x: 0.38, y: 0.48, scale: 1.25 },
         badge: "Step 3: Motors & Actuators (Act)",
       },
       say: {
@@ -190,7 +233,7 @@ export const roboticsLesson: Lesson = {
         focusIds: ["robot"],
         dimOthers: false,
         cameraHint: [1.3, -0.1, 4.0],
-        zoomRegion: { x: 0.65, y: 0.64, scale: 1.85 },
+        zoomRegion: { x: 0.55, y: 0.58, scale: 1.25 },
         badge: "Step 4: Battery & Real-World Uses",
       },
       say: {
