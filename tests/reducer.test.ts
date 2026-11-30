@@ -35,20 +35,12 @@ describe("Voice Machine — Golden Path", () => {
     let s = bootToListenTopic("hinglish");
     expect(s.phase).toBe("LISTEN_TOPIC");
 
-    // 2. Child says struggling fractions sentence -> CONFIRM_SPEAK -> LISTEN_CONFIRM
+    // 2. Child clearly states topic -> goes straight into teaching without redundant Yes/No confirmation!
     s = voiceReducer(s, {
       type: "TRANSCRIPT",
       transcript: "Mujhe fractions samajh nahi aa rahe",
       confidence: 0.9,
     });
-    expect(s.phase).toBe("CONFIRM_SPEAK");
-    expect(s.context.caption.toLowerCase()).toContain("dikkat");
-
-    s = voiceReducer(s, { type: "SPEECH_END" });
-    expect(s.phase).toBe("LISTEN_CONFIRM");
-
-    // 3. Child says 'haan' -> BUILD -> LESSON_STEP 0
-    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan", confidence: 0.95 });
     expect(s.phase).toBe("LESSON_STEP");
     expect(s.context.stepIndex).toBe(0);
     expect(s.context.lesson?.id).toBe("fractions-v1");
@@ -87,7 +79,7 @@ describe("Voice Machine — Golden Path", () => {
 });
 
 describe("Voice Machine — Failure & Edge Paths", () => {
-  it("unsupported browser goes to UNSUPPORTED and accepts text submit", () => {
+  it("supports TEXT_SUBMIT when unsupported browser", () => {
     let s = voiceReducer(createInitialState(), {
       type: "BOOT_COMPLETE",
       capabilities: { ...CAPS_OK, hasSTT: false },
@@ -97,7 +89,8 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     expect(s.phase).toBe("UNSUPPORTED");
 
     s = voiceReducer(s, { type: "TEXT_SUBMIT", text: "fractions batao" });
-    expect(s.phase).toBe("CONFIRM_SPEAK");
+    expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.lesson?.id).toBe("fractions-v1");
   });
 
   it("handles 2 silences/not-heards with locale flip, then opens TOPIC_GRID", () => {
@@ -128,7 +121,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     });
     expect(notHeard.phase).toBe("RETRY_LISTEN_SPEAK");
 
-    // Low confidence + strong topic match -> still accepted!
+    // Low confidence + strong topic match -> asks CONFIRM_SPEAK to double-check
     const strong = voiceReducer(s0, {
       type: "TRANSCRIPT",
       transcript: "fractions batao",
@@ -140,7 +133,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   it("handles confirm no with a different topic directly, and 3 nos to TOPIC_GRID", () => {
     let s = bootToListenTopic("hinglish");
     s = runEvents(s, [
-      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
       { type: "SPEECH_END" },
     ]);
     expect(s.phase).toBe("LISTEN_CONFIRM");
@@ -157,11 +150,11 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     s = runEvents(s, [
       { type: "TRANSCRIPT", transcript: "nahi" }, // no #1 -> CONFIRM_NO_SPEAK
       { type: "SPEECH_END" }, // LISTEN_TOPIC
-      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
       { type: "SPEECH_END" }, // LISTEN_CONFIRM
       { type: "TRANSCRIPT", transcript: "nahi" }, // no #2 -> CONFIRM_NO_SPEAK
       { type: "SPEECH_END" }, // LISTEN_TOPIC
-      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
       { type: "SPEECH_END" }, // LISTEN_CONFIRM
       { type: "TRANSCRIPT", transcript: "nahi" }, // no #3 -> TOPIC_GRID
     ]);
@@ -171,7 +164,7 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   it("handles unclear confirm by asking 'haan ya nahi?' once then TOPIC_GRID", () => {
     let s = bootToListenTopic("hinglish");
     s = runEvents(s, [
-      { type: "TRANSCRIPT", transcript: "fractions" },
+      { type: "TRANSCRIPT", transcript: "fractions", confidence: 0.45 },
       { type: "SPEECH_END" },
       { type: "SILENCE" },
     ]);
@@ -240,8 +233,6 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     s = runEvents(s, [
       { type: "DEBUG_TOGGLE_INTERRUPT" },
       { type: "TRANSCRIPT", transcript: "fractions" },
-      { type: "SPEECH_END" },
-      { type: "TRANSCRIPT", transcript: "haan" },
     ]);
     expect(s.context.interruptMode).toBe("command-window");
     expect(s.phase).toBe("LESSON_STEP");
@@ -272,8 +263,6 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   it("supports cross-questioning during a lesson and returning to the lesson", () => {
     let s = runEvents(bootToListenTopic("hinglish"), [
       { type: "TRANSCRIPT", transcript: "solar system" },
-      { type: "SPEECH_END" },
-      { type: "TRANSCRIPT", transcript: "haan" },
     ]);
     expect(s.phase).toBe("LESSON_STEP");
 
@@ -308,7 +297,8 @@ describe("Voice Machine — Failure & Edge Paths", () => {
   });
 
   it("handles BARGE_IN cleanly across GREETING, LESSON_STEP cross-questions, and ASK_SPEAK follow-ups", () => {
-    // 1. Interrupting GREETING with a 2-word topic confirms that topic directly
+    // 1. Tapping mic on READY starts GREETING cleanly (prompt uses half-duplex so Chrome mic is crystal clear),
+    // and clear BARGE_IN on GREETING starts the topic directly!
     let s = voiceReducer(createInitialState(), {
       type: "BOOT_COMPLETE",
       capabilities: CAPS_OK,
@@ -317,19 +307,12 @@ describe("Voice Machine — Failure & Edge Paths", () => {
     });
     s = voiceReducer(s, { type: "MIC_TAP" }); // GREETING
     expect(s.phase).toBe("GREETING");
-    expect(s.effects.find((e) => e.type === "SPEAK")).toMatchObject({
-      allowBargeIn: true,
-    });
 
     s = voiceReducer(s, { type: "BARGE_IN", transcript: "solar system" });
-    expect(s.phase).toBe("CONFIRM_SPEAK");
-    expect(s.context.candidateTopic?.topicId).toBe("solar-system");
-
-    // 2. Enter lesson, interrupt LESSON_STEP with a cross-question -> ASK_FETCHING
-    s = voiceReducer(s, { type: "SPEECH_END" });
-    s = voiceReducer(s, { type: "TRANSCRIPT", transcript: "haan" });
     expect(s.phase).toBe("LESSON_STEP");
+    expect(s.context.topic?.id).toBe("solar-system");
 
+    // 2. Interrupt LESSON_STEP with a cross-question -> ASK_FETCHING
     s = voiceReducer(s, {
       type: "BARGE_IN",
       transcript: "Saturn ke rings kaise bante hain",

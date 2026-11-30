@@ -35,6 +35,8 @@ export interface ListenOptions {
   flippedLocale?: boolean;
   /** Override silence watchdog timeout in ms (defaults to NO_SPEECH_MS). */
   timeoutMs?: number;
+  /** True for short 1-word answers (yes/no/commands) so Chrome settles rapidly. */
+  singleUtterance?: boolean;
   /** Optional abort signal so the effect runner can stop Chrome STT immediately on cleanup. */
   signal?: AbortSignal;
 }
@@ -61,6 +63,19 @@ function localeFor(lang: Lang, flipped = false): string {
   return primary === "hi-IN" ? "en-IN" : "hi-IN";
 }
 
+function pickBestAlt(result: SpeechRecognitionResult): SpeechRecognitionAlternative | undefined {
+  let best = result[0];
+  let bestConf = best?.confidence ?? 0;
+  for (let j = 1; j < result.length; j++) {
+    const candidate = result[j];
+    if (candidate && candidate.confidence > bestConf) {
+      best = candidate;
+      bestConf = candidate.confidence;
+    }
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------------------
 // listen() — single turn
 // ---------------------------------------------------------------------------
@@ -76,21 +91,32 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
     const recognition = new SpeechRecognition();
     recognition.lang = localeFor(opts.lang, opts.flippedLocale);
     recognition.interimResults = true;
-    recognition.maxAlternatives = 3;
-    recognition.continuous = false;
+    recognition.maxAlternatives = 5;
+    recognition.continuous = !opts.singleUtterance;
 
+    const startedAt = Date.now();
+    const maxWaitMs = opts.timeoutMs ?? NO_SPEECH_MS;
     let finished = false;
+    let restarting = false;
     let watchdog: ReturnType<typeof setTimeout> | null = null;
+    let finalSettleTimer: ReturnType<typeof setTimeout> | null = null;
     let postSpeechTimer: ReturnType<typeof setTimeout> | null = null;
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
     let gotInterim = false;
     let lastTranscript = "";
     let lastAlternatives: Alternative[] = [];
 
+    const clearTimers = () => {
+      if (watchdog) clearTimeout(watchdog);
+      if (finalSettleTimer) clearTimeout(finalSettleTimer);
+      if (postSpeechTimer) clearTimeout(postSpeechTimer);
+      if (restartTimer) clearTimeout(restartTimer);
+    };
+
     const done = (result: ListenResult) => {
       if (finished) return;
       finished = true;
-      if (watchdog) clearTimeout(watchdog);
-      if (postSpeechTimer) clearTimeout(postSpeechTimer);
+      clearTimers();
       opts.signal?.removeEventListener("abort", onAbortSignal);
       try {
         _lastAbortMs = Date.now();
@@ -111,17 +137,16 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
     opts.signal?.addEventListener("abort", onAbortSignal, { once: true });
 
     const startWatchdog = () => {
+      if (watchdog) clearTimeout(watchdog);
       watchdog = setTimeout(() => {
         if (!gotInterim) {
           done({ kind: "silence" });
         }
-      }, opts.timeoutMs ?? NO_SPEECH_MS);
+      }, maxWaitMs);
     };
 
     const resetPostSpeechTimer = () => {
       if (postSpeechTimer) clearTimeout(postSpeechTimer);
-      // If Chrome stops sending updates for 1.4s after hearing speech without firing isFinal,
-      // finalize cleanly instead of stalling or losing short utterances like "yes"/"no".
       postSpeechTimer = setTimeout(() => {
         if (lastTranscript.trim()) {
           done({
@@ -133,11 +158,12 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
                 : [{ transcript: lastTranscript.trim(), confidence: 0 }],
           });
         }
-      }, 1400);
+      }, 1350);
     };
 
     recognition.onstart = () => {
-      startWatchdog();
+      restarting = false;
+      if (!gotInterim) startWatchdog();
     };
 
     recognition.onresult = (event: SpeechRecognitionEvent) => {
@@ -146,17 +172,21 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
         if (watchdog) clearTimeout(watchdog);
       }
 
-      // Collect FULL transcript from index 0 so earlier segments are never dropped
-      let fullText = "";
+      // Collect confidence-weighted full transcript from index 0
+      const parts: string[] = [];
+      let allFinal = event.results.length > 0;
       for (let i = 0; i < event.results.length; i++) {
         const result = event.results[i];
         if (!result) continue;
-        const alt = result[0];
-        if (alt) fullText += alt.transcript;
+        if (!result.isFinal) allFinal = false;
+        const best = pickBestAlt(result);
+        const seg = best?.transcript.trim();
+        if (seg) parts.push(seg);
       }
 
-      if (fullText.trim()) {
-        lastTranscript = fullText.trim();
+      const combined = parts.join(" ").replace(/\s+/g, " ").trim();
+      if (combined) {
+        lastTranscript = combined;
         opts.onInterim?.(lastTranscript);
         resetPostSpeechTimer();
       }
@@ -173,18 +203,28 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
             });
           }
         }
+        // Sort hypotheses by descending confidence when available
+        alts.sort((a, b) => b.confidence - a.confidence);
         if (alts.length > 0) lastAlternatives = alts;
 
-        if (lastResult.isFinal) {
-          const finalText = fullText.trim() || lastAlternatives[0]?.transcript || "";
-          done({
-            kind: "transcript",
-            transcript: finalText,
-            alternatives:
-              lastAlternatives.length > 0
-                ? lastAlternatives
-                : [{ transcript: finalText, confidence: 0 }],
-          });
+        if (finalSettleTimer) {
+          clearTimeout(finalSettleTimer);
+          finalSettleTimer = null;
+        }
+
+        if (allFinal && (combined || lastAlternatives[0]?.transcript)) {
+          const finalText = combined || lastAlternatives[0]!.transcript.trim();
+          const settleMs = opts.singleUtterance ? 220 : 600;
+          finalSettleTimer = setTimeout(() => {
+            done({
+              kind: "transcript",
+              transcript: finalText,
+              alternatives:
+                lastAlternatives.length > 0
+                  ? lastAlternatives
+                  : [{ transcript: finalText, confidence: 0 }],
+            });
+          }, settleMs);
         }
       }
     };
@@ -198,6 +238,9 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
             transcript: lastTranscript.trim(),
             alternatives: lastAlternatives,
           });
+        } else if (!opts.singleUtterance && Date.now() - startedAt < maxWaitMs - 900) {
+          // Chrome threw early no-speech before watchdog elapsed: allow smooth restart
+          restarting = true;
         } else {
           done({ kind: "silence" });
         }
@@ -215,8 +258,7 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
     };
 
     recognition.onend = () => {
-      // If Chrome ended recognition right after hearing interim speech (without firing isFinal),
-      // keep the captured transcript instead of discarding it as silence!
+      if (finished) return;
       if (lastTranscript.trim()) {
         done({
           kind: "transcript",
@@ -226,6 +268,11 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
               ? lastAlternatives
               : [{ transcript: lastTranscript.trim(), confidence: 0 }],
         });
+      } else if (restarting && Date.now() - startedAt < maxWaitMs - 600) {
+        restarting = false;
+        restartTimer = setTimeout(() => {
+          if (!finished) startNow(false);
+        }, 80);
       } else {
         done({ kind: "silence" });
       }
@@ -244,8 +291,6 @@ export function listen(opts: ListenOptions): Promise<ListenResult> {
       }
     };
 
-    // Chrome bug: calling start() immediately after an abort() can throw InvalidStateError.
-    // Wait briefly (60ms) so fast yes/no replies right after TTS ends are not missed.
     const sinceAbort = Date.now() - _lastAbortMs;
     if (sinceAbort < 60) {
       setTimeout(() => startNow(false), 60 - sinceAbort);

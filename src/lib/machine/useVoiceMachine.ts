@@ -269,6 +269,10 @@ export function useVoiceMachine() {
             lang: eff.lang,
             flippedLocale: eff.flippedLocale,
             timeoutMs: eff.timeoutMs,
+            singleUtterance:
+              state.phase === "LISTEN_CONFIRM" ||
+              state.phase === "LISTEN_HINT" ||
+              eff.mode === "command",
             signal: ac.signal,
             onInterim: (text) => {
               if (!active || ac.signal.aborted) return;

@@ -446,7 +446,7 @@ function enterGreeting(state: MachineState, langOverride?: Lang): MachineState {
       confirmUnclearCount: 0,
       showAiKeyNote: false,
     },
-    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
+    [{ type: "CANCEL_ALL" }, speakEffect(pack.greeting, lang, state.context.slowerMode)]
   );
 }
 
@@ -481,7 +481,7 @@ function enterTopicGrid(state: MachineState, showAiKeyNote = false): MachineStat
     },
     [
       { type: "CANCEL_ALL" },
-      speakEffect(line, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex"),
+      speakEffect(line, lang, state.context.slowerMode),
     ]
   );
 }
@@ -508,7 +508,7 @@ function enterConfirmSpeak(
       caption: text,
       confirmUnclearCount: 0,
     },
-    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
+    [{ type: "CANCEL_ALL" }, speakTextEffect(text, speechText, lang, state.context.slowerMode)]
   );
 }
 
@@ -607,8 +607,7 @@ function enterLessonStep(state: MachineState, idx: number): MachineState {
           offerText,
           offerSpeech,
           lang,
-          state.context.slowerMode,
-          state.context.interruptMode === "full-duplex"
+          state.context.slowerMode
         ),
       ]
     );
@@ -732,8 +731,7 @@ function enterFeedbackCorrect(state: MachineState, customFeedback?: string): Mac
         `${praiseText} ${offerText}`,
         `${praiseSpeech} ${offerSpeech}`,
         lang,
-        state.context.slowerMode,
-        state.context.interruptMode === "full-duplex"
+        state.context.slowerMode
       ),
     ]
   );
@@ -812,7 +810,7 @@ function handleTopicUtterance(
         lastTranscript: transcript,
         caption: showLine(pack.notHeard, lang),
       },
-      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
+      [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, lang, state.context.slowerMode)]
     );
   }
 
@@ -829,7 +827,7 @@ function handleTopicUtterance(
         steerKind: safety.selfHarm ? "self-harm" : "off-topic",
         caption: showLine(steerLine, lang),
       },
-      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerMode, state.context.interruptMode === "full-duplex")]
+      [{ type: "CANCEL_ALL" }, speakEffect(steerLine, lang, state.context.slowerMode)]
     );
   }
 
@@ -843,12 +841,18 @@ function handleTopicUtterance(
 
   if (isStrongTopicMatch(match)) {
     const label = topicDisplayLabel(match.topicId, match.matchedAlias, lang);
-    return enterConfirmSpeak(
+    const struggling = isStruggling(transcript);
+    const withCand = next(
       updatedState,
-      match.topicId,
-      label,
-      isStruggling(transcript)
+      updatedState.phase,
+      { candidateTopic: { topicId: match.topicId, label, struggling } },
+      []
     );
+    // Only pause to confirm when STT confidence was genuinely low; otherwise start teaching immediately!
+    if (confidence > 0 && confidence < 0.65) {
+      return enterConfirmSpeak(withCand, match.topicId, label, struggling);
+    }
+    return enterBuild(withCand, match.topicId, label);
   }
 
   // 4. Heard, no library topic match
@@ -1469,7 +1473,7 @@ export function voiceReducer(
             flippedLocale: flipped,
             caption: showLine(pack.notHeard, ctx.activeLang),
           },
-          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerMode, ctx.interruptMode === "full-duplex")]
+          [{ type: "CANCEL_ALL" }, speakEffect(pack.notHeard, ctx.activeLang, ctx.slowerMode)]
         );
       }
       if (normalizedEvent.type === "UNDERSTAND_OK") {
@@ -1486,11 +1490,21 @@ export function voiceReducer(
             [{ type: "CANCEL_ALL" }, speakEffect(pack.offTopicSteer, ctx.activeLang)]
           );
         }
-        return enterConfirmSpeak(
-          state,
+        return enterBuild(
+          next(
+            state,
+            phase,
+            {
+              candidateTopic: {
+                topicId: res.knownTopicId,
+                label: res.topicLabel,
+                struggling: res.struggling,
+              },
+            },
+            []
+          ),
           res.knownTopicId,
-          res.topicLabel,
-          res.struggling
+          res.topicLabel
         );
       }
       if (normalizedEvent.type === "UNDERSTAND_FAIL") {
